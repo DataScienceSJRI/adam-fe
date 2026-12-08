@@ -14,6 +14,7 @@ class MealPlanModel {
   final String? comboReaction;
   final double? glValue;
   final double? quantityGram;
+  final bool isOutsideFood;
 
   MealPlanModel({
     required this.pkey,
@@ -31,6 +32,7 @@ class MealPlanModel {
     required this.comboReaction,
     required this.glValue,
     this.quantityGram,
+    required this.isOutsideFood,
   });
 
   factory MealPlanModel.fromJson(Map<String, dynamic> json) {
@@ -48,6 +50,7 @@ class MealPlanModel {
       recipeCode: json['Food_Name_desc'] ?? "",
       reaction: (json['Reaction'] ?? ''),
       comboReaction: (json["Combo_Reaction"] ?? ""),
+      isOutsideFood: json['is_outside_food'] ?? false,
       glValue: json['GL'] == null
           ? null
           : double.tryParse(json['GL'].toString()),
@@ -73,6 +76,7 @@ class MealPlanModel {
       'Reaction': reaction,
       'Combo_Reaction': comboReaction,
       'GL': glValue,
+      'is_outside_food': isOutsideFood,
     };
   }
 

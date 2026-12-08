@@ -10,9 +10,7 @@ class ProfileRepository {
   ProfileRepository({ApiService? api}) : _api = api ?? ApiService();
 
   Future<ProfileModel> fetchProfile() async {
-    final prefs = await SharedPreferences.getInstance();
 
-    final token = prefs.getString('access_token');
     final TokenManager tokenManager = TokenManager();
     final response = await _api.get(
       ApiEndpoints.getProfile,
@@ -50,6 +48,46 @@ class ProfileRepository {
     );
     print("✅ PUT Profile ===== $response");
 
+    return true;
+  }
+  Future<Map<String, dynamic>> fetchProfileRaw() async {
+    final token = await TokenManager().getValidAccessToken();
+    final response = await _api.get(
+      ApiEndpoints.getProfile,
+      headers: {'Authorization': 'Bearer $token', 'accept': 'application/json'},
+    );
+    return response is Map ? Map<String, dynamic>.from(response) : {};
+  }
+
+  /// Changes only the diet fields and sends the full profile back,
+  /// so nothing else is overwritten by a partial PUT.
+  Future<bool> updateDietPreferences({
+    required String? dietaryType,
+    required List<String> nonVegDays,
+    required List<String> nonVegTypes,
+    required bool milletsPreferred,
+  }) async {
+    final token = await TokenManager().getValidAccessToken();
+    final body = await fetchProfileRaw();
+
+    body['dietary_type'] = dietaryType;
+    body['non_veg_days'] = nonVegDays;
+    body['non_veg_types'] = nonVegTypes;
+    body['millets_preferred'] = milletsPreferred;
+
+    // Read-only on the client; remove if the backend rejects them in PUT.
+    body.remove('profile_url');
+
+    final response = await _api.put(
+      ApiEndpoints.getProfile,
+      body,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+    );
+    print("✅ PUT diet preferences ===== $response");
     return true;
   }
 }

@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../../bloc/preference/preference_bloc.dart';
+import '../../../data/repositories/preference_repository.dart';
+
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
@@ -100,7 +103,13 @@ class DashboardScreenState extends State<DashboardScreen> {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const PreferenceScreen()),
+                    MaterialPageRoute(
+                      builder: (_) => BlocProvider(
+                        create: (_) =>
+                            PreferenceBloc(repository: PreferenceRepository()),
+                        child: const PreferenceScreen(),
+                      ),
+                    ),
                   );
                 },
               ),
@@ -220,7 +229,7 @@ class DashboardScreenState extends State<DashboardScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  dashboard.date ?? '',
+                  dashboard.date,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,

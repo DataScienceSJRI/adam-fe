@@ -432,65 +432,6 @@ class _WeightLogScreenState extends State<WeightLogScreen> {
     );
   }
 
-  Widget _buildProgressCard() {
-    if (_loggedWeights.isEmpty) return const SizedBox();
-
-    final latest = _loggedWeights.last.weight;
-    final first = _loggedWeights.first.weight;
-    final change = latest - first;
-
-    final isLoss = change < 0;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF0F5132), Color(0xFF198754)],
-        ),
-      ),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.monitor_weight_rounded,
-            color: Colors.white,
-            size: 40,
-          ),
-          const SizedBox(height: 12),
-
-          Text(
-            "${latest.toStringAsFixed(1)} kg",
-            style: const TextStyle(
-              fontSize: 36,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-
-          const SizedBox(height: 8),
-
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(.15),
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Text(
-              isLoss
-                  ? "↓ ${change.abs().toStringAsFixed(1)} kg lost"
-                  : "↑ ${change.toStringAsFixed(1)} kg gained",
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildWeightChart() {
     if (_loggedWeights.length < 2) {
       return const SizedBox();

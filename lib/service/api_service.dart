@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:adam/service/token_manager.dart';
 import 'package:adam/ui/screens/login/login_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/constants/api_endpoints.dart';
 import 'api_logger.dart';
 import 'navigation_service.dart';
 
@@ -169,12 +169,63 @@ class ApiService {
     }
   }
 
+  Future<dynamic> postMultipart(
+    String endpoint, {
+    required File file,
+    String fileField = 'file',
+    Map<String, String>? fields,
+    Map<String, String>? headers,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final ext = p.extension(file.path).toLowerCase();
+    final contentType = ext == '.png'
+        ? http.MediaType('image', 'png')
+        : http.MediaType('image', 'jpeg');
+
+    return _safeNetworkCall(() async {
+      final request =
+          http.MultipartRequest('POST', Uri.parse('$baseUrl$endpoint'))
+            ..headers.addAll({'Accept': 'application/json', ...?headers})
+            ..fields.addAll(fields ?? {})
+            ..files.add(
+              await http.MultipartFile.fromPath(
+                fileField,
+                file.path,
+                contentType: contentType,
+              ),
+            );
+
+      final streamed = await _client.send(request);
+      return http.Response.fromStream(streamed);
+    });
+  }
+
+  bool _loggingOut = false;
+
   Future<void> _logoutUser() async {
+    if (_loggingOut) return;
+    _loggingOut = true;
+
     try {
       final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('access_token');
+
+      if (token != null && token.isNotEmpty) {
+        try {
+          final res = await _client
+              .post(
+                Uri.parse('$baseUrl${ApiEndpoints.logout}'),
+                headers: {..._getHeaders(), 'Authorization': 'Bearer $token'},
+                body: jsonEncode(<String, dynamic>{}),
+              )
+              .timeout(const Duration(seconds: 5));
+          print("🚪 LOGOUT API ${res.statusCode}");
+        } catch (e) {
+          print("⚠️ Logout API failed (continuing): $e");
+        }
+      }
 
       await prefs.clear();
-      await Supabase.instance.client.auth.signOut();
 
       NavigationService.navigatorKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -182,6 +233,8 @@ class ApiService {
       );
     } catch (e) {
       print("❌ LOGOUT ERROR ===== $e");
+    } finally {
+      _loggingOut = false;
     }
   }
 }

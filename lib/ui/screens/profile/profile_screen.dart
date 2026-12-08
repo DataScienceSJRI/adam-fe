@@ -437,42 +437,4 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _timeTile(String title, String time, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(12),
-      ),
-
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: const Color(0xFFE6F4EA),
-
-            child: Icon(icon, color: const Color(0xFF0F5132)),
-          ),
-
-          const SizedBox(width: 12),
-
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-
-          Text(
-            time,
-            style: const TextStyle(
-              color: Color(0xFF0F5132),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

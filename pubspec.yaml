@@ -2,7 +2,7 @@ name: adam
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.4+9
+version: 1.0.5+10
 
 environment:
   sdk: ^3.11.4
@@ -27,6 +27,7 @@ dependencies:
   package_info_plus: ^8.0.0
   fl_chart: ^1.0.0
   gal: ^2.3.2
+  full_svg_flutter: ^1.5.2
 
 dev_dependencies:
   flutter_test:
@@ -41,6 +42,7 @@ flutter:
 
   assets:
     - assets/logo/
+    - assets/icons/
 
 flutter_launcher_icons:
   android: true

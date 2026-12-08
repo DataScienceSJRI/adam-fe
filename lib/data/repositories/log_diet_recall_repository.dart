@@ -5,14 +5,16 @@ import 'package:adam/core/constants/api_endpoints.dart';
 import 'package:adam/data/models/plan_meal_model.dart';
 import 'package:adam/service/api_service.dart';
 import 'package:adam/service/token_manager.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:path/path.dart' as p;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/constants/supabase_config.dart';
 
 class DietRecallRepository {
   final ApiService _apiService = ApiService();
-  final supabase = Supabase.instance.client;
 
   final TokenManager tokenManager = TokenManager();
 
@@ -24,16 +26,12 @@ class DietRecallRepository {
     required List<String> quantities,
   }) async {
     try {
-      // final prefs = await SharedPreferences.getInstance();
-      //
-      // final token = prefs.getString('access_token');
       final token = await tokenManager.getValidAccessToken();
 
       if (token == null || token.isEmpty) {
         throw Exception("Access token missing");
       }
 
-      /// DATE
       final today = DateTime.now();
 
       final formattedDate =
@@ -41,7 +39,6 @@ class DietRecallRepository {
 
       print("📡 DIET RECALL API ===== ${ApiEndpoints.postDietRecall}");
 
-      /// API CALL
       final response = await _apiService.post(
         ApiEndpoints.postDietRecall,
 
@@ -77,19 +74,11 @@ class DietRecallRepository {
     String? unit,
   }) async {
     try {
-      // final prefs = await SharedPreferences.getInstance();
-      //
-      // final token = prefs.getString('access_token');
       final token = await tokenManager.getValidAccessToken();
 
       if (token == null || token.isEmpty) {
         throw Exception("Access token missing");
       }
-
-      // final today = DateTime.now();
-
-      // final formattedDate =
-      //     "${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}";
 
       print("📡 DIET RECALL API ===== ${ApiEndpoints.postDietRecall}");
 
@@ -120,38 +109,49 @@ class DietRecallRepository {
     }
   }
 
+  late final SupabaseClient _storage = SupabaseClient(
+    SupabaseConfig.url,
+    SupabaseConfig.anonKey,
+    accessToken: () => tokenManager.getValidAccessToken(),
+  );
+
   Future<String> uploadMealImage({
     required File file,
     required String mealSlot,
     required bool isPreMeal,
   }) async {
     try {
-      final fileName =
-          "${DateTime.now().millisecondsSinceEpoch}_${p.basename(file.path)}";
+      final ext = p.extension(file.path).toLowerCase();
+      final path =
+          "user/$mealSlot/${isPreMeal ? 'pre' : 'post'}_${DateTime.now().millisecondsSinceEpoch}$ext";
 
-      final path = "user/$mealSlot/${isPreMeal ? 'pre' : 'post'}_$fileName";
-
-      await supabase.storage
+      await _storage.storage
           .from('meal-images')
-          .upload(path, file, fileOptions: const FileOptions(upsert: true));
+          .upload(
+            path,
+            file,
+            fileOptions: FileOptions(
+              contentType: ext == '.png' ? 'image/png' : 'image/jpeg',
+              upsert: false,
+            ),
+          );
 
-      final publicUrl = supabase.storage.from('meal-images').getPublicUrl(path);
-
-      return publicUrl;
+      return _storage.storage.from('meal-images').getPublicUrl(path);
+    } on StorageException catch (e) {
+      debugPrint('❌ Bucket upload failed (${e.statusCode}): ${e.message}');
+      throw Exception("Image upload failed: ${e.message}");
     } catch (e) {
       throw Exception("Image upload failed: $e");
     }
   }
 
-  /// =========================
-  /// SAVE IMAGE RECALL API
-  /// =========================
   Future<void> saveImageRecall({
     required String imageUrlPre,
     String? imageUrlPost,
     required String mealSlot,
     required String planId,
     String? note,
+    required String date,
   }) async {
     try {
       final token = await tokenManager.getValidAccessToken();
@@ -165,6 +165,7 @@ class DietRecallRepository {
         "meal_slot": mealSlot,
         "plan_id": planId,
         "note": note ?? "",
+        "date": date,
       };
 
       if (imageUrlPost != null) {
@@ -235,8 +236,6 @@ class DietRecallRepository {
 
   Future<Map<String, dynamic>> getRecall({required String date}) async {
     try {
-      // final prefs = await SharedPreferences.getInstance();
-      // final accessToken = prefs.getString('access_token');
       final accessToken = await tokenManager.getValidAccessToken();
 
       if (accessToken == null || accessToken.isEmpty) {
@@ -278,7 +277,6 @@ class DietRecallRepository {
 
       print("🌐 FETCHING MEAL PLAN FROM API");
 
-      // final token = prefs.getString('access_token');
       final token = await tokenManager.getValidAccessToken();
 
       final response = await _apiService.get(

@@ -2,7 +2,8 @@ import 'package:adam/core/constants/api_endpoints.dart';
 import 'package:adam/service/api_service.dart';
 import 'package:adam/service/token_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/recipe/recipe_model_unit.dart';
 
 class RecipeRepository {
   final ApiService _apiService = ApiService();
@@ -13,8 +14,6 @@ class RecipeRepository {
     required int page,
     required int pageSize,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-
     final response = await _apiService.get(
       "${ApiEndpoints.searchRecipes}?q=$query&page=$page&page_size=$pageSize",
       headers: {
@@ -62,15 +61,6 @@ class RecipeRepository {
     } catch (e) {
       throw Exception("Failed to fetch recipes: $e");
     }
-  }
-
-  Future<List<Map<String, dynamic>>> fetchIngredients(String recipeCode) async {
-    final response = await Supabase.instance.client
-        .from('Recipes_ingredient')
-        .select('Ingredients, Ing_raw_amounts_g, Unit')
-        .eq('Recipe_Code', recipeCode);
-
-    return List<Map<String, dynamic>>.from(response);
   }
 
   Future<Map<String, dynamic>> likeRecipe(String recipeCode) async {
@@ -136,6 +126,54 @@ class RecipeRepository {
       return response;
     } catch (e) {
       throw Exception("Failed to fetch disliked recipes: $e");
+    }
+  }
+
+  Future<RecipeUnit?> fetchRecipeUnit(String recipeCode) async {
+    if (recipeCode.isEmpty) return null;
+
+    try {
+      final response = await _apiService.get(
+        "${ApiEndpoints.getRecipes}/$recipeCode/unit",
+        headers: {
+          'accept': 'application/json',
+          'Authorization': 'Bearer ${await tokenManager.getValidAccessToken()}',
+        },
+      );
+
+      if (response is! Map<String, dynamic>) return null;
+      return RecipeUnit.fromJson(response);
+    } catch (e) {
+      print("❌ FETCH RECIPE UNIT ERROR ===== $e");
+      return null;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchIngredients(String recipeCode) async {
+    if (recipeCode.isEmpty) return [];
+
+    try {
+      final response = await _apiService.get(
+        "${ApiEndpoints.getRecipes}/$recipeCode/ingredients",
+        headers: {
+          'accept': 'application/json',
+          'Authorization': 'Bearer ${await tokenManager.getValidAccessToken()}',
+        },
+      );
+
+      if (response is! List) return [];
+
+      return response.whereType<Map>().map((e) {
+        return <String, dynamic>{
+          'Ingredients': e['ingredient'],
+          'Ing_raw_amounts_g': e['quantity_g'],
+          'Qty': e['qty'],
+          'Unit': e['unit'],
+        };
+      }).toList();
+    } catch (e) {
+      print("❌ FETCH INGREDIENTS ERROR ===== $e");
+      return [];
     }
   }
 }

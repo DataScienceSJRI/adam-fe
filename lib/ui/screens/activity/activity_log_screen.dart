@@ -622,6 +622,7 @@ class _ActivityLogViewState extends State<_ActivityLogView> {
 
                   DropdownButtonFormField<String>(
                     value: selectedActivity,
+                    isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Activity',
                       filled: true,
@@ -795,8 +796,9 @@ class _ActivityLogViewState extends State<_ActivityLogView> {
           children: [
             Icon(icon, color: const Color(0xFF0F5132)),
             const SizedBox(width: 12),
-            Text(name),
-            const Spacer(),
+            Expanded(
+              child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
             if (isSelected) const Icon(Icons.check, color: Color(0xFF0F5132)),
           ],
         ),

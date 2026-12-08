@@ -14,7 +14,7 @@ class BottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
         boxShadow: [
@@ -29,23 +29,50 @@ class BottomNavBar extends StatelessWidget {
         top: false,
         child: Container(
           height: 66,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
-            color: const Color(0xFFF8FAFC), // Off-white soft channel inner track
+            color: const Color(0xFFF8FAFC),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: const Color(0xFFE2E8F0),
-              width: 1,
-            ),
+            border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _buildInnovativeItem(0, Icons.home_rounded, Icons.home_outlined, 'Home'),
-              _buildInnovativeItem(1, Icons.calendar_today_rounded, Icons.calendar_today_outlined, 'Meals'),
-              _buildInnovativeItem(2, Icons.add_circle_rounded, Icons.add_circle_outline_rounded, 'Log'),
-              _buildInnovativeItem(3, Icons.fitness_center_rounded, Icons.fitness_center_outlined, 'Activity'),
-              _buildInnovativeItem(4, Icons.widgets_rounded, Icons.widgets_outlined, 'More'),
+              _buildInnovativeItem(
+                0,
+                Icons.home_rounded,
+                Icons.home_outlined,
+                'Home',
+              ),
+              _buildInnovativeItem(
+                1,
+                Icons.calendar_today_rounded,
+                Icons.calendar_today_outlined,
+                'Meals',
+              ),
+              _buildInnovativeItem(
+                2,
+                Icons.add_circle_rounded,
+                Icons.add_circle_outline_rounded,
+                'Log',
+              ),
+              _buildInnovativeItem(
+                3,
+                Icons.fitness_center_rounded,
+                Icons.fitness_center_outlined,
+                'Activity',
+              ),
+              _buildInnovativeItem(
+                4,
+                Icons.spa_rounded,
+                Icons.spa_outlined,
+                'Low Cal',
+              ),
+              _buildInnovativeItem(
+                5,
+                Icons.person_rounded,
+                Icons.person_outline_rounded,
+                'Profile',
+              ),
             ],
           ),
         ),
@@ -53,10 +80,15 @@ class BottomNavBar extends StatelessWidget {
     );
   }
 
-  Widget _buildInnovativeItem(int index, IconData selectedIcon, IconData unselectedIcon, String label) {
+  Widget _buildInnovativeItem(
+    int index,
+    IconData selectedIcon,
+    IconData unselectedIcon,
+    String label,
+  ) {
     final bool isSelected = currentIndex == index;
 
-    const Color activeGreen = Color(0xFF0F5132); // Core corporate branding identity
+    const Color activeGreen = Color(0xFF0F5132);
     const Color activeLabelColor = Color(0xFF1E293B);
     const Color inactiveGray = Color(0xFF64748B);
 
@@ -64,7 +96,7 @@ class BottomNavBar extends StatelessWidget {
       child: GestureDetector(
         onTap: () {
           if (!isSelected) {
-            HapticFeedback.lightImpact(); // Soft micro-haptic tick feedback
+            HapticFeedback.lightImpact();
             onTap(index);
           }
         },
@@ -75,63 +107,46 @@ class BottomNavBar extends StatelessWidget {
             Stack(
               alignment: Alignment.center,
               children: [
-                // Animated Pill Backdrop Frame
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 320),
                   curve: Curves.fastLinearToSlowEaseIn,
-                  width: isSelected ? 54 : 0,
-                  height: 32,
+                  width: isSelected ? 44 : 0,
+                  height: 30,
                   decoration: BoxDecoration(
-                    color: isSelected ? const Color(0xFF0F5132) : Colors.transparent,
+                    color: isSelected ? activeGreen : Colors.transparent,
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: isSelected
                         ? [
-                      BoxShadow(
-                        color: activeGreen.withOpacity(0.25),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      )
-                    ]
+                            BoxShadow(
+                              color: activeGreen.withOpacity(0.25),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ]
                         : [],
                   ),
                 ),
-
-                // Icon Vector Layer
                 AnimatedScale(
                   scale: isSelected ? 1.05 : 0.95,
                   duration: const Duration(milliseconds: 200),
                   child: Icon(
                     isSelected ? selectedIcon : unselectedIcon,
                     color: isSelected ? Colors.white : inactiveGray,
-                    size: 22,
+                    size: 21,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 3),
-
-            // Dynamic text indicator matching structural parameters
-            AnimatedCrossFade(
-              firstChild: Text(
-                label,
-                style: const TextStyle(
-                  color: activeLabelColor,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.1,
-                ),
-              ),
-              secondChild: Text(
-                label,
-                style: const TextStyle(
-                  color: inactiveGray,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: -0.1,
-                ),
-              ),
-              crossFadeState: isSelected ? CrossFadeState.showFirst : CrossFadeState.showSecond,
+            AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),
+              style: TextStyle(
+                color: isSelected ? activeLabelColor : inactiveGray,
+                fontSize: 9,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: -0.2,
+              ),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ],
         ),

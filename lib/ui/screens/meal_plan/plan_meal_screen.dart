@@ -1,14 +1,16 @@
 import 'dart:convert';
 import 'package:adam/bloc/plan_meal/plan_meal_bloc.dart';
 import 'package:adam/data/models/plan_meal_model.dart';
-import 'package:adam/data/repositories/diet_recall_repository.dart';
+import 'package:adam/data/repositories/log_diet_recall_repository.dart';
 import 'package:adam/data/repositories/plan_meal_repository.dart';
+import 'package:adam/ui/screens/meal_plan/cuisine/cuisine_screen.dart';
 import 'package:adam/ui/utils/custom_snackbar.dart';
 import 'package:adam/ui/utils/shimmer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../shared_widgets/animated_svg.dart';
 
 class MealPlanScreen extends StatefulWidget {
   const MealPlanScreen({super.key});
@@ -33,6 +35,17 @@ class MealPlanScreenState extends State<MealPlanScreen> {
   String? currentPlanId;
   List<MealPlanModel> savedMeals = [];
   bool useSavedMeals = false;
+
+  final Map<String, String?> _comboOverrides = {};
+  final Map<String, String?> _itemOverrides = {};
+
+  String get _dateStr =>
+      "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
+
+  String _comboKey(String slot) => '$_dateStr|${slot.toLowerCase()}';
+
+  String _itemKey(String slot, String recipeCode) =>
+      '$_dateStr|${slot.toLowerCase()}|$recipeCode';
 
   @override
   void initState() {
@@ -72,6 +85,173 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     setState(() {
       mealReactions[mealSlot] = response;
     });
+  }
+
+  Future<void> _reactToMeal({
+    required String mealSlot,
+    required String planId,
+    required List<String> recipeCodes,
+    required String reaction,
+    required String? previous,
+  }) async {
+    final key = _comboKey(mealSlot);
+    final date = _dateStr;
+    final slot = mealSlot.toLowerCase();
+
+    final hasPrevious = previous == 'like' || previous == 'dislike';
+    final isToggleOff = previous == reaction;
+    final newValue = isToggleOff ? null : reaction;
+
+    // Snapshot item overrides so we can roll back on failure
+    final itemKeys = recipeCodes.map((c) => _itemKey(mealSlot, c)).toList();
+    final hadKey = {for (final k in itemKeys) k: _itemOverrides.containsKey(k)};
+    final oldItemValues = {for (final k in itemKeys) k: _itemOverrides[k]};
+
+    // Optimistic UI: update the combo AND every recipe inside it
+    setState(() {
+      _comboOverrides[key] = newValue;
+      for (final k in itemKeys) {
+        _itemOverrides[k] = newValue;
+      }
+    });
+
+    AppSnackBar.show(
+      context,
+      message: isToggleOff
+          ? '$mealSlot reaction removed'
+          : '$mealSlot ${reaction == "like" ? "liked" : "disliked"}',
+      type: isToggleOff
+          ? SnackBarType.success
+          : (reaction == "like" ? SnackBarType.success : SnackBarType.error),
+    );
+
+    try {
+      if (hasPrevious) {
+        await MealPlanRepository().resetMealReaction(
+          date: date,
+          mealSlot: slot,
+          planId: planId,
+          recipeCodes: recipeCodes,
+        );
+      }
+
+      if (!isToggleOff) {
+        await MealPlanRepository().sendMealReaction(
+          date: date,
+          mealSlot: slot,
+          planId: planId,
+          reaction: reaction,
+          recipeCodes: recipeCodes,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _comboOverrides[key] = previous;
+        for (final k in itemKeys) {
+          if (hadKey[k] == true) {
+            _itemOverrides[k] = oldItemValues[k];
+          } else {
+            _itemOverrides.remove(k); // fall back to server value
+          }
+        }
+      });
+      AppSnackBar.show(
+        context,
+        message: 'Failed to save reaction',
+        type: SnackBarType.error,
+      );
+    }
+  }
+
+  // Future<void> _reactToRecipe({
+  //   required String mealSlot,
+  //   required String planId,
+  //   required String recipeCode,
+  //   required String title,
+  //   required String reaction,
+  //   required String? previous,
+  // }) async {
+  //   final key = _itemKey(mealSlot, recipeCode);
+  //   final date = _dateStr;
+  //
+  //   setState(() => _itemOverrides[key] = reaction);
+  //
+  //   AppSnackBar.show(
+  //     context,
+  //     message: '$title ${reaction == "like" ? "liked" : "disliked"}',
+  //     type: reaction == "like" ? SnackBarType.success : SnackBarType.error,
+  //   );
+  //
+  //   try {
+  //     await MealPlanRepository().sendRecipeMealReaction(
+  //       date: date,
+  //       mealSlot: mealSlot.toLowerCase(),
+  //       planId: planId,
+  //       reaction: reaction,
+  //       recipeCodes: recipeCode,
+  //     );
+  //   } catch (e) {
+  //     if (!mounted) return;
+  //     setState(() => _itemOverrides[key] = previous);
+  //     AppSnackBar.show(
+  //       context,
+  //       message: 'Failed to save reaction',
+  //       type: SnackBarType.error,
+  //     );
+  //   }
+  // }
+  Future<void> _reactToRecipe({
+    required String mealSlot,
+    required String planId,
+    required String recipeCode,
+    required String title,
+    required String reaction,
+    required String? previous,
+  }) async {
+    final key = _itemKey(mealSlot, recipeCode);
+    final date = _dateStr;
+
+    final hasPrevious = previous == 'like' || previous == 'dislike';
+    final isToggleOff = previous == reaction;
+
+    setState(() => _itemOverrides[key] = isToggleOff ? null : reaction);
+
+    AppSnackBar.show(
+      context,
+      message: isToggleOff
+          ? '$title reaction removed'
+          : '$title ${reaction == "like" ? "liked" : "disliked"}',
+      type: isToggleOff
+          ? SnackBarType.success
+          : (reaction == "like" ? SnackBarType.success : SnackBarType.error),
+    );
+
+    try {
+      if (hasPrevious) {
+        await MealPlanRepository().resetRecipeMealReaction(
+          recipeCodes: recipeCode,
+        );
+      }
+
+      if (!isToggleOff) {
+        await MealPlanRepository().sendRecipeMealReaction(
+          date: date,
+          mealSlot: mealSlot.toLowerCase(),
+          planId: planId,
+          reaction: reaction,
+          recipeCodes: recipeCode,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _itemOverrides[key] = previous);
+      AppSnackBar.show(
+        context,
+        message: 'Failed to save reaction',
+        type: SnackBarType.error,
+      );
+    }
   }
 
   Future<void> _fetchRecall(DateTime date) async {
@@ -169,6 +349,7 @@ class MealPlanScreenState extends State<MealPlanScreen> {
               fontSize: 24,
             ),
           ),
+
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1),
             child: Container(height: 1, color: const Color(0xFFDADADA)),
@@ -246,9 +427,7 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                                   weekStartDate = weekStartDate.subtract(
                                     const Duration(days: 7),
                                   );
-
                                   _generateWeek(weekStartDate);
-
                                   selectedDay = 0;
                                   selectedDate = days[0]['fullDate'];
                                 });
@@ -361,6 +540,96 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                         ),
 
                         const SizedBox(height: 20),
+                        const SizedBox(height: 16),
+
+                        Material(
+                          color: const Color(0xFFE1F8ED),
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const CuisineSelectionScreen(),
+                                ),
+                              );
+                            },
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 16,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: const Color(0xFFBAE6FD),
+                                  width: 1,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(
+                                      0xFF0284C7,
+                                    ).withValues(alpha: 0.08),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 46,
+                                    height: 46,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: const AnimatedActionSvg(),
+                                  ),
+
+                                  const SizedBox(width: 14),
+
+                                  const Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Eating Out? Choose Mindfully',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF006B52),
+                                          ),
+                                        ),
+                                        SizedBox(height: 4),
+                                        Text(
+                                          'Explore restaurant options and select meals that support better glucose control.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFF476B5B),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  const Icon(
+                                    Icons.arrow_forward_ios_rounded,
+                                    size: 17,
+                                    color: Color(0xFF006B52),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 20),
                         if (meals.isEmpty)
                           Container(
                             width: double.infinity,
@@ -469,6 +738,8 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     required Color iconColor,
   }) {
     final isLogged = _isMealLogged(mealSlot);
+    final hasOutside = meals.any((m) => m.isOutsideFood);
+    final cardLocked = isLogged && !hasOutside;
 
     return _mealCard(
       context,
@@ -478,15 +749,140 @@ class MealPlanScreenState extends State<MealPlanScreen> {
       meals: meals,
       icon: icon,
       iconColor: iconColor,
-      isLogged: isLogged,
+      isLogged: cardLocked,
       child: Column(
         children: [
+          // ...meals.map((meal) {
+          //   final itemLocked = isLogged && !meal.isOutsideFood;
+          //
+          //   return Padding(
+          //     padding: const EdgeInsets.only(bottom: 10),
+          //     child: GestureDetector(
+          //       onLongPress: () async {
+          //         if (!itemLocked) {
+          //           showDialog(
+          //             context: context,
+          //             barrierDismissible: false,
+          //             builder: (_) => Center(
+          //               child: CircularProgressIndicator(
+          //                 color: const Color(0xFF007A50),
+          //               ),
+          //             ),
+          //           );
+          //
+          //           try {
+          //             final formattedDate =
+          //                 "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
+          //
+          //             final response = await MealPlanRepository()
+          //                 .getPlanReplacement(
+          //                   date: formattedDate,
+          //                   day: "1",
+          //                   mealSlot: mealSlot,
+          //                   recipeCode: meal.recipeCode,
+          //                   quantity: meal.quantity,
+          //                 );
+          //
+          //             if (context.mounted) {
+          //               Navigator.pop(context);
+          //             }
+          //
+          //             final sameCategoryReplacements =
+          //                 response['same_category'] ?? [];
+          //             final sameSubCategory = response['new_mapping'] ?? [];
+          //
+          //             showSwapFoodBottomSheet(
+          //               context,
+          //               currentMeal: meal,
+          //               sameCategory: sameCategoryReplacements,
+          //               newCategory: sameSubCategory,
+          //             );
+          //           } catch (e) {
+          //             if (context.mounted) {
+          //               Navigator.pop(context);
+          //               AppSnackBar.show(
+          //                 context,
+          //                 message: "Failed to fetch alternatives",
+          //                 type: SnackBarType.error,
+          //               );
+          //             }
+          //           }
+          //         }
+          //       },
+          //       child: _foodItem(
+          //         context,
+          //         mealTitle: meal.mealType,
+          //         recipeCode: meal.recipeCode.toString(),
+          //         planId: meals.isNotEmpty ? meals.first.planId.toString() : "",
+          //         image: meal.imageUrl,
+          //         title: meal.foodName,
+          //         subtitle:
+          //             '${meal.quantityGram} Grams • ${meal.quantity} ${meal.quantityUnit} \n${meal.calories.toStringAsFixed(0)} kcal • ${meal.glValue?.toStringAsFixed(2)} GL',
+          //         reaction: meal.reaction,
+          //         isLogged: itemLocked,
+          //         dim: itemLocked && hasOutside,
+          //         isOutsideFood: meal.isOutsideFood,
+          //       ),
+          //     ),
+          //   );
+          // }),
           ...meals.map((meal) {
+            final itemLocked = isLogged && !meal.isOutsideFood;
+
+            Future<void> onSwap() async {
+              if (itemLocked) return;
+
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => const Center(
+                  child: CircularProgressIndicator(color: Color(0xFF007A50)),
+                ),
+              );
+
+              try {
+                final formattedDate =
+                    "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
+
+                final response = await MealPlanRepository().getPlanReplacement(
+                  date: formattedDate,
+                  day: "1",
+                  mealSlot: mealSlot,
+                  recipeCode: meal.recipeCode,
+                  quantity: meal.quantity,
+                );
+
+                if (context.mounted) {
+                  Navigator.pop(context);
+                }
+
+                final sameCategoryReplacements =
+                    response['same_category'] ?? [];
+                final sameSubCategory = response['new_mapping'] ?? [];
+
+                showSwapFoodBottomSheet(
+                  context,
+                  currentMeal: meal,
+                  sameCategory: sameCategoryReplacements,
+                  newCategory: sameSubCategory,
+                );
+              } catch (e) {
+                if (context.mounted) {
+                  Navigator.pop(context);
+                  AppSnackBar.show(
+                    context,
+                    message: "Failed to fetch alternatives",
+                    type: SnackBarType.error,
+                  );
+                }
+              }
+            }
+
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: GestureDetector(
                 onLongPress: () async {
-                  if (!isLogged) {
+                  if (!itemLocked) {
                     showDialog(
                       context: context,
                       barrierDismissible: false,
@@ -546,12 +942,14 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                   subtitle:
                       '${meal.quantityGram} Grams • ${meal.quantity} ${meal.quantityUnit} \n${meal.calories.toStringAsFixed(0)} kcal • ${meal.glValue?.toStringAsFixed(2)} GL',
                   reaction: meal.reaction,
-                  isLogged: isLogged,
+                  isLogged: itemLocked,
+                  dim: itemLocked && hasOutside,
+                  isOutsideFood: meal.isOutsideFood,
+                  onSwap: itemLocked ? null : onSwap,
                 ),
               ),
             );
           }),
-
           const SizedBox(height: 16),
         ],
       ),
@@ -589,6 +987,16 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     required Widget child,
     required bool isLogged,
   }) {
+    final comboKey = _comboKey(mealTitle);
+    final comboReaction = _comboOverrides.containsKey(comboKey)
+        ? _comboOverrides[comboKey]
+        : (meals.isNotEmpty ? meals.first.comboReaction : null);
+    // final comboReaction =
+    //     _comboOverrides[_comboKey(mealTitle)] ??
+    //     (meals.isNotEmpty ? meals.first.comboReaction : null);
+    final comboPlanId = meals.isNotEmpty ? meals.first.planId.toString() : "";
+    final comboRecipeCodes = meals.map((e) => e.recipeCode.toString()).toList();
+
     return Opacity(
       opacity: isLogged ? 0.5 : 1,
       child: Container(
@@ -618,43 +1026,21 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                   const Spacer(),
 
                   GestureDetector(
-                    onTap: () async {
-                      if (!isLogged) {
-                        final targetDateString =
-                            "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
-                        await MealPlanRepository().sendMealReaction(
-                          date: targetDateString,
-                          mealSlot: mealTitle.toLowerCase(),
-                          planId: meals.isNotEmpty
-                              ? meals.first.planId.toString()
-                              : "",
-                          reaction: "like",
-                          recipeCodes: meals
-                              .map((e) => e.recipeCode.toString())
-                              .toList(),
-                        );
-                        _fetchMealReaction(mealSlot: mealTitle);
-                        context.read<MealPlanBloc>().add(
-                          FetchMealPlanEvent(
-                            date: targetDateString,
-                            forceRefresh: true,
+                    onTap: isLogged
+                        ? null
+                        : () => _reactToMeal(
+                            mealSlot: mealTitle,
+                            planId: comboPlanId,
+                            recipeCodes: comboRecipeCodes,
+                            reaction: "like",
+                            previous: comboReaction,
                           ),
-                        );
-                        AppSnackBar.show(
-                          context,
-                          message: '$mealTitle liked',
-                          type: SnackBarType.success,
-                        );
-                      }
-                    },
                     child: Icon(
-                      meals.first.comboReaction == "like"
+                      comboReaction == "like"
                           ? Icons.thumb_up_alt
                           : Icons.thumb_up_alt_outlined,
                       size: 18,
-                      color:
-                          (meals.isNotEmpty &&
-                              meals.first.comboReaction == "like")
+                      color: comboReaction == "like"
                           ? Colors.green
                           : Colors.black54,
                     ),
@@ -663,43 +1049,21 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                   const SizedBox(width: 12),
 
                   GestureDetector(
-                    onTap: () async {
-                      if (!isLogged) {
-                        final targetDateString =
-                            "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
-                        await MealPlanRepository().sendMealReaction(
-                          date: targetDateString,
-                          mealSlot: mealTitle.toLowerCase(),
-                          planId: meals.isNotEmpty
-                              ? meals.first.planId.toString()
-                              : "",
-                          reaction: "dislike",
-                          recipeCodes: meals
-                              .map((e) => e.recipeCode.toString())
-                              .toList(),
-                        );
-                        _fetchMealReaction(mealSlot: mealTitle);
-                        AppSnackBar.show(
-                          context,
-                          message: '$mealTitle disliked',
-                          type: SnackBarType.error,
-                        );
-                        BlocProvider.of<MealPlanBloc>(parentContext).add(
-                          FetchMealPlanEvent(
-                            date: targetDateString,
-                            forceRefresh: true,
+                    onTap: isLogged
+                        ? null
+                        : () => _reactToMeal(
+                            mealSlot: mealTitle,
+                            planId: comboPlanId,
+                            recipeCodes: comboRecipeCodes,
+                            reaction: "dislike",
+                            previous: comboReaction,
                           ),
-                        );
-                      }
-                    },
                     child: Icon(
-                      meals.first.comboReaction == "dislike"
+                      comboReaction == "dislike"
                           ? Icons.thumb_down_alt
                           : Icons.thumb_down_alt_outlined,
                       size: 18,
-                      color:
-                          (meals.isNotEmpty &&
-                              meals.first.comboReaction == "dislike")
+                      color: comboReaction == "dislike"
                           ? Colors.red
                           : Colors.black54,
                     ),
@@ -735,136 +1099,164 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     required String recipeCode,
     required String? reaction,
     required bool isLogged,
+    required bool dim,
+    required bool isOutsideFood,
+    VoidCallback? onSwap,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F6),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.network(
-              'https://datatools.sjri.res.in/static/VD/food_images_large/$recipeCode.jpg',
-              width: 44,
-              height: 44,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
+    // final currentReaction =
+    //     _itemOverrides[_itemKey(mealTitle, recipeCode)] ?? reaction;
+    final overrideKey = _itemKey(mealTitle, recipeCode);
+    final currentReaction = _itemOverrides.containsKey(overrideKey)
+        ? _itemOverrides[overrideKey]
+        : reaction;
+    return Opacity(
+      opacity: dim ? 0.5 : 1,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6F6F6),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(
+                'https://datatools.sjri.res.in/static/VD/food_images_large/$recipeCode.jpg',
                 width: 44,
                 height: 44,
-                color: Colors.grey.shade300,
-                child: const Icon(Icons.fastfood),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 44,
+                  height: 44,
+                  color: Colors.grey.shade300,
+                  child: const Icon(Icons.fastfood),
+                ),
               ),
             ),
-          ),
 
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
 
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+
+                  if (isOutsideFood) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1E0),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.restaurant,
+                            size: 12,
+                            color: Color(0xFFB56A4B),
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Outside food',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFB56A4B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 4),
+
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+
+            Row(
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: isLogged ? null : onSwap,
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.swap_horiz,
+                      size: 24,
+                      color: Colors.lightGreen,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 12),
+
+                GestureDetector(
+                  onTap: isLogged
+                      ? null
+                      : () => _reactToRecipe(
+                          mealSlot: mealTitle,
+                          planId: planId,
+                          recipeCode: recipeCode,
+                          title: title,
+                          reaction: "like",
+                          previous: currentReaction,
+                        ),
+                  child: Icon(
+                    currentReaction == "like"
+                        ? Icons.thumb_up_alt
+                        : Icons.thumb_up_alt_outlined,
+                    size: 18,
+                    color: currentReaction == "like"
+                        ? Colors.green
+                        : Colors.black54,
                   ),
                 ),
 
-                const SizedBox(height: 4),
+                const SizedBox(width: 12),
 
-                Text(
-                  subtitle,
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                GestureDetector(
+                  onTap: isLogged
+                      ? null
+                      : () => _reactToRecipe(
+                          mealSlot: mealTitle,
+                          planId: planId,
+                          recipeCode: recipeCode,
+                          title: title,
+                          reaction: "dislike",
+                          previous: currentReaction,
+                        ),
+                  child: Icon(
+                    currentReaction == "dislike"
+                        ? Icons.thumb_down_alt
+                        : Icons.thumb_down_alt_outlined,
+                    size: 18,
+                    color: currentReaction == "dislike"
+                        ? Colors.red
+                        : Colors.black54,
+                  ),
                 ),
               ],
             ),
-          ),
-
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () async {
-                  if (!isLogged) {
-                    final targetDateString =
-                        "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
-                    print("date is $targetDateString");
-
-                    print("👎 likes $mealTitle");
-
-                    await MealPlanRepository().sendRecipeMealReaction(
-                      date: targetDateString,
-                      mealSlot: mealTitle.toLowerCase(),
-                      planId: planId,
-                      reaction: "like",
-                      recipeCodes: recipeCode,
-                    );
-                    _fetchMealReaction(mealSlot: mealTitle);
-                    AppSnackBar.show(
-                      context,
-                      message: '$title liked',
-                      type: SnackBarType.success,
-                    );
-                    BlocProvider.of<MealPlanBloc>(parentContext).add(
-                      FetchMealPlanEvent(
-                        date: targetDateString,
-                        forceRefresh: true,
-                      ),
-                    );
-                  }
-                },
-                child: Icon(
-                  reaction == "like"
-                      ? Icons.thumb_up_alt
-                      : Icons.thumb_up_alt_outlined,
-                  size: 18,
-                  color: (reaction == "like") ? Colors.green : Colors.black54,
-                ),
-              ),
-
-              const SizedBox(width: 12),
-
-              GestureDetector(
-                onTap: () async {
-                  if (!isLogged) {
-                    final targetDateString =
-                        "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
-
-                    await MealPlanRepository().sendRecipeMealReaction(
-                      date: targetDateString,
-                      mealSlot: mealTitle.toLowerCase(),
-                      planId: planId,
-                      reaction: "dislike",
-                      recipeCodes: recipeCode,
-                    );
-                    _fetchMealReaction(mealSlot: mealTitle);
-                    AppSnackBar.show(
-                      context,
-                      message: '$title Disliked',
-                      type: SnackBarType.error,
-                    );
-                    BlocProvider.of<MealPlanBloc>(parentContext).add(
-                      FetchMealPlanEvent(
-                        date: targetDateString,
-                        forceRefresh: true,
-                      ),
-                    );
-                  }
-                },
-                child: Icon(
-                  reaction == "dislike"
-                      ? Icons.thumb_down_alt
-                      : Icons.thumb_down_alt_outlined,
-                  size: 18,
-                  color: (reaction == "dislike") ? Colors.red : Colors.black54,
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -903,7 +1295,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                   children: [
                     const SizedBox(height: 10),
 
-                    // Drag Indicator
                     Container(
                       width: 46,
                       height: 5,
@@ -915,7 +1306,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Title & Close Button
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Row(
@@ -980,7 +1370,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
 
                             const SizedBox(height: 12),
 
-                            // Tab Bar Toggle Container
                             Container(
                               padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
@@ -994,7 +1383,7 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                                     badgeCount: sameCategory.length,
                                     isSelected: selectedTabIndex == 0,
                                     onTap: isLoading
-                                        ? () {} // Fixed: Return empty closure instead of null
+                                        ? () {}
                                         : () {
                                             setModalState(() {
                                               selectedTabIndex = 0;
@@ -1007,7 +1396,7 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                                     badgeCount: newCategory.length,
                                     isSelected: selectedTabIndex == 1,
                                     onTap: isLoading
-                                        ? () {} // Fixed: Return empty closure instead of null
+                                        ? () {}
                                         : () {
                                             setModalState(() {
                                               selectedTabIndex = 1;
@@ -1021,7 +1410,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
 
                             const SizedBox(height: 16),
 
-                            // Active List Renderer
                             if (activeList.isEmpty)
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1072,7 +1460,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
                       ),
                     ),
 
-                    // Submit Request Button
                     Container(
                       padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
                       decoration: const BoxDecoration(
@@ -1194,7 +1581,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     );
   }
 
-  // Helper Segmented Tab Item Widget
   Widget _buildTabItem({
     required String title,
     required int badgeCount,
@@ -1265,266 +1651,6 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     );
   }
 
-  // void showSwapFoodBottomSheet(
-  //   BuildContext parentContext, {
-  //   required MealPlanModel currentMeal,
-  //   required List<dynamic> sameCategory,
-  //   required List<dynamic> newCategory,
-  // }) {
-  //   int selectedIndex = -1;
-  //
-  //   showModalBottomSheet(
-  //     context: context,
-  //     isScrollControlled: true,
-  //     backgroundColor: Colors.transparent,
-  //     builder: (context) {
-  //       return StatefulBuilder(
-  //         builder: (context, setModalState) {
-  //           return Container(
-  //             height: MediaQuery.of(context).size.height * 0.82,
-  //             decoration: const BoxDecoration(
-  //               color: Color(0xFFF7F7F7),
-  //               borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-  //             ),
-  //             child: Column(
-  //               children: [
-  //                 const SizedBox(height: 10),
-  //
-  //                 Container(
-  //                   width: 46,
-  //                   height: 5,
-  //                   decoration: BoxDecoration(
-  //                     color: Colors.grey.shade400,
-  //                     borderRadius: BorderRadius.circular(20),
-  //                   ),
-  //                 ),
-  //
-  //                 const SizedBox(height: 16),
-  //
-  //                 Padding(
-  //                   padding: const EdgeInsets.symmetric(horizontal: 20),
-  //                   child: Row(
-  //                     children: [
-  //                       const Text(
-  //                         'Swap food item',
-  //                         style: TextStyle(
-  //                           fontSize: 22,
-  //                           fontWeight: FontWeight.w600,
-  //                         ),
-  //                       ),
-  //
-  //                       const Spacer(),
-  //
-  //                       IconButton(
-  //                         onPressed: () => Navigator.pop(context),
-  //                         icon: const Icon(Icons.close),
-  //                       ),
-  //                     ],
-  //                   ),
-  //                 ),
-  //
-  //                 const SizedBox(height: 12),
-  //
-  //                 Expanded(
-  //                   child: SingleChildScrollView(
-  //                     padding: const EdgeInsets.all(18),
-  //                     child: Column(
-  //                       crossAxisAlignment: CrossAxisAlignment.start,
-  //                       children: [
-  //                         const Text(
-  //                           "CURRENTLY PLANNED",
-  //                           style: TextStyle(
-  //                             fontSize: 11,
-  //                             fontWeight: FontWeight.w700,
-  //                             color: Colors.black54,
-  //                           ),
-  //                         ),
-  //
-  //                         const SizedBox(height: 12),
-  //
-  //                         _foodTile(
-  //                           image: currentMeal.imageUrl,
-  //                           title: currentMeal.foodName,
-  //                           kcal:
-  //                               "${currentMeal.calories.toStringAsFixed(0)} kcal",
-  //                           tag: currentMeal.quantity.toString(),
-  //                           selected: false,
-  //                           glValue: currentMeal.glValue,
-  //                         ),
-  //
-  //                         const SizedBox(height: 24),
-  //
-  //                         const Text(
-  //                           "CHOOSE AN ALTERNATIVE",
-  //                           style: TextStyle(
-  //                             fontSize: 11,
-  //                             fontWeight: FontWeight.w700,
-  //                             color: Colors.black54,
-  //                           ),
-  //                         ),
-  //
-  //                         const SizedBox(height: 16),
-  //
-  //                         ...sameCategory.asMap().entries.map((entry) {
-  //                           final index = entry.key;
-  //
-  //                           final group = entry.value;
-  //
-  //                           final item = group[0];
-  //
-  //                           return Padding(
-  //                             padding: const EdgeInsets.only(bottom: 12),
-  //                             child: GestureDetector(
-  //                               onTap: () {
-  //                                 setModalState(() {
-  //                                   selectedIndex = index;
-  //                                 });
-  //                               },
-  //                               child: _foodTile(
-  //                                 image:
-  //                                     'https://datatools.sjri.res.in/static/VD/food_images_large/${item['recipe_code']}.jpg',
-  //                                 title: item['recipe_name'] ?? '',
-  //                                 kcal: "${item['quantity']} ${item['unit']}",
-  //                                 tag: item['recipe_code'],
-  //                                 glValue: item['gl'],
-  //                                 selected: selectedIndex == index,
-  //                               ),
-  //                             ),
-  //                           );
-  //                         }).toList(),
-  //                         ...newCategory.asMap().entries.map((entry) {
-  //                           final index = entry.key;
-  //
-  //                           final group = entry.value;
-  //
-  //                           final item = group[0];
-  //
-  //                           return Padding(
-  //                             padding: const EdgeInsets.only(bottom: 12),
-  //                             child: GestureDetector(
-  //                               onTap: () {
-  //                                 setModalState(() {
-  //                                   selectedIndex = index;
-  //                                 });
-  //                               },
-  //                               child: _foodTile(
-  //                                 image:
-  //                                     'https://datatools.sjri.res.in/static/VD/food_images_large/${item['recipe_code']}.jpg',
-  //                                 title: item['recipe_name'] ?? '',
-  //                                 kcal: "${item['quantity']} ${item['unit']}",
-  //                                 tag: item['recipe_code'],
-  //                                 selected: selectedIndex == index,
-  //                                 glValue: item['gl'],
-  //                               ),
-  //                             ),
-  //                           );
-  //                         }).toList(),
-  //
-  //                         const SizedBox(height: 120),
-  //                       ],
-  //                     ),
-  //                   ),
-  //                 ),
-  //
-  //                 Container(
-  //                   padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
-  //                   decoration: const BoxDecoration(
-  //                     color: Colors.white,
-  //                     borderRadius: BorderRadius.vertical(
-  //                       top: Radius.circular(18),
-  //                     ),
-  //                   ),
-  //                   child: SizedBox(
-  //                     width: double.infinity,
-  //                     height: 56,
-  //                     child: ElevatedButton(
-  //                       onPressed: selectedIndex == -1
-  //                           ? null
-  //                           : () async {
-  //                               try {
-  //                                 final selectedItem =
-  //                                     sameCategory[selectedIndex][0];
-  //                                 final targetDateString =
-  //                                     "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
-  //
-  //                                 final response = await MealPlanRepository()
-  //                                     .sendSwapRequest(
-  //                                       date: targetDateString,
-  //                                       mealSlot: currentMeal.mealType
-  //                                           .toLowerCase(),
-  //                                       recipeCodes: [
-  //                                         selectedItem['recipe_code'],
-  //                                       ],
-  //                                       orignalRecipeCodes: [
-  //                                         currentMeal.recipeCode ?? "",
-  //                                       ],
-  //                                     );
-  //
-  //                                 print(
-  //                                   "✅ FINAL SWAP RESPONSE ===== $response",
-  //                                 );
-  //                                 final isPossible =
-  //                                     response['possible'] ?? false;
-  //
-  //                                 if (isPossible) {
-  //                                   if (!mounted) return;
-  //                                   Navigator.pop(context);
-  //                                   AppSnackBar.show(
-  //                                     context,
-  //                                     message: "Swap request sent successfully",
-  //                                     type: SnackBarType.success,
-  //                                   );
-  //                                   BlocProvider.of<MealPlanBloc>(
-  //                                     parentContext,
-  //                                   ).add(
-  //                                     FetchMealPlanEvent(
-  //                                       date: targetDateString,
-  //                                       forceRefresh: true,
-  //                                     ),
-  //                                   );
-  //                                 } else {
-  //                                   Navigator.pop(context);
-  //                                   AppSnackBar.show(
-  //                                     context,
-  //                                     message: "Not able to swap this item",
-  //                                     type: SnackBarType.error,
-  //                                   );
-  //                                 }
-  //                               } catch (e) {
-  //                                 print("❌ SEND SWAP ERROR ===== $e");
-  //
-  //                                 ScaffoldMessenger.of(context).showSnackBar(
-  //                                   SnackBar(content: Text(e.toString())),
-  //                                 );
-  //                               }
-  //                             },
-  //                       style: ElevatedButton.styleFrom(
-  //                         backgroundColor: const Color(0xFF007A50),
-  //                         elevation: 0,
-  //                         shape: RoundedRectangleBorder(
-  //                           borderRadius: BorderRadius.circular(14),
-  //                         ),
-  //                       ),
-  //                       child: const Text(
-  //                         'Send swap request',
-  //                         style: TextStyle(
-  //                           fontSize: 16,
-  //                           fontWeight: FontWeight.w600,
-  //                           color: Colors.white,
-  //                         ),
-  //                       ),
-  //                     ),
-  //                   ),
-  //                 ),
-  //               ],
-  //             ),
-  //           );
-  //         },
-  //       );
-  //     },
-  //   );
-  // }
-
   Widget _foodTile({
     required String image,
     required String title,
@@ -1534,6 +1660,7 @@ class MealPlanScreenState extends State<MealPlanScreen> {
     double? glValue,
   }) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: selected ? const Color(0xFFDDF1EA) : Colors.white,
@@ -1551,6 +1678,14 @@ class MealPlanScreenState extends State<MealPlanScreen> {
               width: 54,
               height: 54,
               fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  width: 54,
+                  height: 54,
+                  color: Colors.grey.shade200,
+                  child: const Icon(Icons.fastfood),
+                );
+              },
             ),
           ),
 
@@ -1559,9 +1694,12 @@ class MealPlanScreenState extends State<MealPlanScreen> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -1570,59 +1708,146 @@ class MealPlanScreenState extends State<MealPlanScreen> {
 
                 const SizedBox(height: 6),
 
-                Row(
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 4,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade200,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        kcal,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade200,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        "${glValue?.toStringAsFixed(1)} GL",
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
+                    _foodInfoBadge(kcal),
 
-                    const SizedBox(width: 8),
+                    if (glValue != null)
+                      _foodInfoBadge("${glValue.toStringAsFixed(1)} GL"),
                   ],
                 ),
               ],
             ),
           ),
 
-          if (selected)
+          if (selected) ...[
+            const SizedBox(width: 8),
             const CircleAvatar(
               radius: 11,
               backgroundColor: Color(0xFF007A50),
               child: Icon(Icons.check, size: 14, color: Colors.white),
             ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _foodInfoBadge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+
+  //
+  // Widget _foodTile({
+  //   required String image,
+  //   required String title,
+  //   required String kcal,
+  //   required String tag,
+  //   required bool selected,
+  //   double? glValue,
+  // }) {
+  //   return Container(
+  //     padding: const EdgeInsets.all(10),
+  //     decoration: BoxDecoration(
+  //       color: selected ? const Color(0xFFDDF1EA) : Colors.white,
+  //       borderRadius: BorderRadius.circular(14),
+  //       border: Border.all(
+  //         color: selected ? const Color(0xFF007A50) : const Color(0xFFD6D6D6),
+  //       ),
+  //     ),
+  //     child: Row(
+  //       children: [
+  //         ClipRRect(
+  //           borderRadius: BorderRadius.circular(10),
+  //           child: Image.network(
+  //             image,
+  //             width: 54,
+  //             height: 54,
+  //             fit: BoxFit.cover,
+  //           ),
+  //         ),
+  //
+  //         const SizedBox(width: 12),
+  //
+  //         Expanded(
+  //           child: Column(
+  //             crossAxisAlignment: CrossAxisAlignment.start,
+  //             children: [
+  //               Text(
+  //                 title,
+  //                 style: const TextStyle(
+  //                   fontSize: 15,
+  //                   fontWeight: FontWeight.w600,
+  //                 ),
+  //               ),
+  //
+  //               const SizedBox(height: 6),
+  //
+  //               Row(
+  //                 children: [
+  //                   Container(
+  //                     padding: const EdgeInsets.symmetric(
+  //                       horizontal: 8,
+  //                       vertical: 4,
+  //                     ),
+  //                     decoration: BoxDecoration(
+  //                       color: Colors.grey.shade200,
+  //                       borderRadius: BorderRadius.circular(20),
+  //                     ),
+  //                     child: Text(
+  //                       kcal,
+  //                       style: const TextStyle(
+  //                         fontSize: 11,
+  //                         fontWeight: FontWeight.w500,
+  //                       ),
+  //                     ),
+  //                   ),
+  //                   SizedBox(width: 5),
+  //                   Container(
+  //                     padding: const EdgeInsets.symmetric(
+  //                       horizontal: 8,
+  //                       vertical: 4,
+  //                     ),
+  //                     decoration: BoxDecoration(
+  //                       color: Colors.grey.shade200,
+  //                       borderRadius: BorderRadius.circular(20),
+  //                     ),
+  //                     child: Text(
+  //                       "${glValue?.toStringAsFixed(1)} GL",
+  //                       style: const TextStyle(
+  //                         fontSize: 11,
+  //                         fontWeight: FontWeight.w500,
+  //                       ),
+  //                     ),
+  //                   ),
+  //
+  //                   const SizedBox(width: 8),
+  //                 ],
+  //               ),
+  //             ],
+  //           ),
+  //         ),
+  //
+  //         if (selected)
+  //           const CircleAvatar(
+  //             radius: 11,
+  //             backgroundColor: Color(0xFF007A50),
+  //             child: Icon(Icons.check, size: 14, color: Colors.white),
+  //           ),
+  //       ],
+  //     ),
+  //   );
+  // }
 }
