@@ -8,7 +8,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 abstract class LoginEvent {}
 
@@ -62,13 +61,6 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
       );
 
       debugPrint("✅ LOGIN RESPONSE ===== $userData");
-
-      await Supabase.instance.client.auth.signInWithPassword(
-        email: event.participantId,
-        password: event.password,
-      );
-
-      debugPrint("✅ SUPABASE LOGIN SUCCESS");
 
       final prefs = await SharedPreferences.getInstance();
 

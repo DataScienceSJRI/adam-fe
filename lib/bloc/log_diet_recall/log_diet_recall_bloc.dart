@@ -1,9 +1,5 @@
-import 'package:adam/data/repositories/diet_recall_repository.dart';
+import 'package:adam/data/repositories/log_diet_recall_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-
-/// =======================================================
-/// EVENTS
-/// =======================================================
 
 abstract class DietRecallEvent {}
 
@@ -18,13 +14,10 @@ class SubmitDietRecallEvent extends DietRecallEvent {
     required this.mealSlot,
     required this.planId,
     required this.didEatAsPlanned,
-    required this.recipeCodes,required this.quantities
+    required this.recipeCodes,
+    required this.quantities,
   });
 }
-
-/// =======================================================
-/// STATES
-/// =======================================================
 
 abstract class DietRecallState {}
 
@@ -39,10 +32,6 @@ class DietRecallFailure extends DietRecallState {
 
   DietRecallFailure(this.message);
 }
-
-/// =======================================================
-/// BLOC
-/// =======================================================
 
 class DietRecallBloc extends Bloc<DietRecallEvent, DietRecallState> {
   final DietRecallRepository repository;

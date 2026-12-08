@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:adam/data/models/plan_meal_model.dart';
-import 'package:adam/data/models/recipe_model.dart';
-import 'package:adam/data/repositories/diet_recall_repository.dart';
 import 'package:adam/data/repositories/plan_meal_repository.dart';
 import 'package:adam/data/repositories/recipe_repository.dart';
 import 'package:adam/ui/utils/custom_calendar.dart';
@@ -17,6 +15,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../data/models/recipe/recipe_model.dart';
+import '../../../data/models/recipe/recipe_model_unit.dart';
+import '../../../data/repositories/log_diet_recall_repository.dart';
 
 class LogMealScreen extends StatefulWidget {
   const LogMealScreen({super.key});
@@ -58,6 +60,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
   bool _isSaving = false;
   final DietRecallRepository _dietRepo = DietRecallRepository();
   List<dynamic> recallItems = [];
+  RecipeUnit? recipeUnit;
 
   @override
   void initState() {
@@ -107,20 +110,17 @@ class _LogMealScreenState extends State<LogMealScreen> {
 
       final Map<String, String> tempPlanIds = {};
 
-      if (response != null) {
-        for (var meal in response) {
-          final slot = meal.mealType.trim().toLowerCase();
+      for (var meal in response) {
+        final slot = meal.mealType.trim().toLowerCase();
 
-          if (slot.isNotEmpty && meal.planId.isNotEmpty) {
-            tempPlanIds[slot] = meal.planId;
-          }
+        if (slot.isNotEmpty && meal.planId.isNotEmpty) {
+          tempPlanIds[slot] = meal.planId;
         }
       }
 
       setState(() {
         _isLoading = false;
         planId = response[0].planId;
-        print("this is coming from call ${planId}");
       });
     } catch (e) {
       setState(() => _isLoading = false);
@@ -371,7 +371,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     Expanded(
                       child: InkWell(
                         onTap: () {
-                          Navigator.pop(context); // Close selection sheet
+                          Navigator.pop(context);
                           _openCamera(isPreMeal: isPreMeal);
                         },
                         borderRadius: BorderRadius.circular(16),
@@ -408,11 +408,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     ),
                     const SizedBox(width: 16),
 
-                    // Option 2: Device Media Photo Gallery
                     Expanded(
                       child: InkWell(
                         onTap: () async {
-                          Navigator.pop(context); // Close selection sheet
+                          Navigator.pop(context);
                           try {
                             final ImagePicker picker = ImagePicker();
                             final XFile? image = await picker.pickImage(
@@ -487,6 +486,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
           selectedMealType: selectedMealType,
           planId: planId,
           dietRecallRepository: _dietRecallRepository,
+          date: selectedDate,
           onSaved: () {
             if (!mounted) return;
 
@@ -501,159 +501,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
         );
       },
     );
-  }
-
-  // Future<void> _showImagePreview({
-  //   required File file,
-  //   required bool isPreMeal,
-  // }) async {
-  //   showModalBottomSheet(
-  //     context: context,
-  //     isScrollControlled: true,
-  //     backgroundColor: Colors.black,
-  //     builder: (context) {
-  //       bool isSaving = false;
-  //
-  //       return StatefulBuilder(
-  //         builder: (context, setSheetState) {
-  //           return SafeArea(
-  //             child: SizedBox(
-  //               height: MediaQuery.of(context).size.height * 0.95,
-  //               child: Column(
-  //                 children: [
-  //                   Expanded(
-  //                     child: Image.file(
-  //                       file,
-  //                       fit: BoxFit.contain,
-  //                       width: double.infinity,
-  //                     ),
-  //                   ),
-  //
-  //                   Padding(
-  //                     padding: const EdgeInsets.all(16),
-  //                     child: Row(
-  //                       children: [
-  //                         Expanded(
-  //                           child: OutlinedButton(
-  //                             onPressed: () async {
-  //                               Navigator.pop(context);
-  //
-  //                               await _openCamera(isPreMeal: isPreMeal);
-  //                             },
-  //                             child: const Text(
-  //                               "Retake",
-  //                               style: TextStyle(color: Colors.green),
-  //                             ),
-  //                           ),
-  //                         ),
-  //
-  //                         const SizedBox(width: 12),
-  //
-  //                         Expanded(
-  //                           child: ElevatedButton(
-  //                             onPressed: isSaving
-  //                                 ? null
-  //                                 : () async {
-  //                                     if (selectedMealType.toLowerCase() ==
-  //                                         'none') {
-  //                                       AppSnackBar.show(
-  //                                         context,
-  //                                         message: "Please select Meal type",
-  //                                         type: SnackBarType.error,
-  //                                       );
-  //                                       setState(() => _isSaving = false);
-  //                                     }
-  //                                     setSheetState(() {
-  //                                       isSaving = true;
-  //                                     });
-  //
-  //                                     try {
-  //                                       final imageUrl =
-  //                                           await _dietRecallRepository
-  //                                               .uploadMealImage(
-  //                                                 file: file,
-  //                                                 mealSlot: selectedMealType,
-  //                                                 isPreMeal: isPreMeal,
-  //                                               );
-  //
-  //                                       await _dietRecallRepository
-  //                                           .saveImageRecall(
-  //                                             imageUrlPre: isPreMeal
-  //                                                 ? imageUrl
-  //                                                 : "",
-  //                                             imageUrlPost: !isPreMeal
-  //                                                 ? imageUrl
-  //                                                 : null,
-  //                                             mealSlot: selectedMealType
-  //                                                 .toLowerCase(),
-  //                                             planId: planId ?? "",
-  //                                           );
-  //
-  //                                       if (mounted) {
-  //                                         setState(() {
-  //                                           if (isPreMeal) {
-  //                                             preMealImage = file;
-  //                                           } else {
-  //                                             postMealImage = file;
-  //                                           }
-  //                                         });
-  //
-  //                                         Navigator.pop(context);
-  //
-  //                                         AppSnackBar.show(
-  //                                           context,
-  //                                           message:
-  //                                               "$selectedMealType image saved successfully",
-  //                                           type: SnackBarType.success,
-  //                                         );
-  //                                       }
-  //                                     } catch (e) {
-  //                                       setSheetState(() {
-  //                                         isSaving = false;
-  //                                       });
-  //
-  //                                       AppSnackBar.show(
-  //                                         context,
-  //                                         message: "Failed to upload image",
-  //                                         type: SnackBarType.error,
-  //                                       );
-  //                                     }
-  //                                   },
-  //                             child: isSaving
-  //                                 ? const SizedBox(
-  //                                     height: 18,
-  //                                     width: 18,
-  //                                     child: CircularProgressIndicator(
-  //                                       strokeWidth: 2,
-  //                                     ),
-  //                                   )
-  //                                 : const Text(
-  //                                     "Save Image",
-  //                                     style: TextStyle(color: Colors.green),
-  //                                   ),
-  //                           ),
-  //                         ),
-  //                       ],
-  //                     ),
-  //                   ),
-  //                 ],
-  //               ),
-  //             ),
-  //           );
-  //         },
-  //       );
-  //     },
-  //   );
-  // }
-
-  Future<void> _saveImageToGallery(File file) async {
-    try {
-      await Gal.putImage(file.path);
-      debugPrint("✅ Image saved to gallery");
-    } catch (e) {
-      debugPrint("❌ Gallery save failed: $e");
-      rethrow;
-    }
   }
 
   Future<void> _searchRecipes(String query) async {
@@ -1357,13 +1204,15 @@ class _LogMealScreenState extends State<LogMealScreen> {
                                             ),
                                             if (item['food_qty'] != null) ...[
                                               Text(
-                                                "•",
+                                                "GL: ${item['gl']}",
                                                 style: TextStyle(
-                                                  color: Colors.grey.shade400,
+                                                  color: Colors.grey.shade700,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
                                                 ),
                                               ),
                                               Text(
-                                                "Qty: ${item['food_qty']}",
+                                                "Qty: ${item['food_qty']} ${item['r_desc']}",
                                                 style: TextStyle(
                                                   color: Colors.grey.shade700,
                                                   fontSize: 12,
@@ -1813,461 +1662,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
     );
   }
 
-  // void _showRecallEditBottomSheet(Map<String, dynamic> item) {
-  //   final recipeController = TextEditingController(
-  //     text: (item['food_name'] ?? '').toString(),
-  //   );
-  //
-  //   final quantityController = TextEditingController(
-  //     text: (item['food_qty'] ?? '').toString(),
-  //   );
-  //
-  //   String selectedMealTime = (item['meal_slot'] ?? 'breakfast')
-  //       .toString()
-  //       .toLowerCase();
-  //
-  //   final mealTimes = ['breakfast', 'lunch', 'dinner', 'snacks'];
-  //
-  //   showModalBottomSheet(
-  //     context: context,
-  //     isScrollControlled: true,
-  //     backgroundColor: Colors.transparent,
-  //     builder: (sheetContext) {
-  //       return Scaffold(
-  //         body: StatefulBuilder(
-  //           builder: (context, setModalState) {
-  //             return Container(
-  //               decoration: const BoxDecoration(
-  //                 color: Colors.white,
-  //                 borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-  //               ),
-  //               child: Padding(
-  //                 padding: EdgeInsets.only(
-  //                   left: 20,
-  //                   right: 20,
-  //                   top: 20,
-  //                   bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-  //                 ),
-  //                 child: SingleChildScrollView(
-  //                   child: Column(
-  //                     mainAxisSize: MainAxisSize.min,
-  //                     children: [
-  //                       Container(
-  //                         width: 45,
-  //                         height: 5,
-  //                         decoration: BoxDecoration(
-  //                           color: Colors.grey.shade300,
-  //                           borderRadius: BorderRadius.circular(20),
-  //                         ),
-  //                       ),
-  //
-  //                       const SizedBox(height: 24),
-  //
-  //                       const Text(
-  //                         "Edit Meal",
-  //                         style: TextStyle(
-  //                           fontSize: 20,
-  //                           fontWeight: FontWeight.w700,
-  //                         ),
-  //                       ),
-  //
-  //                       const SizedBox(height: 24),
-  //
-  //                       TextField(
-  //                         controller: recipeController,
-  //                         onChanged: (value) {
-  //                           if (_debounce?.isActive ?? false) {
-  //                             _debounce?.cancel();
-  //                           }
-  //
-  //                           _debounce = Timer(
-  //                             const Duration(milliseconds: 500),
-  //                             () {
-  //                               _searchRecipes(value);
-  //                             },
-  //                           );
-  //                         },
-  //                         decoration: InputDecoration(
-  //                           labelText: "Recipe Name",
-  //                           prefixIcon: const Icon(Icons.search),
-  //
-  //                           suffixIcon: isSearching
-  //                               ? Padding(
-  //                                   padding: EdgeInsets.all(14),
-  //                                   child: SizedBox(
-  //                                     height: 18,
-  //                                     width: 18,
-  //                                     child: Shimmer.card(),
-  //                                   ),
-  //                                 )
-  //                               : null,
-  //
-  //                           border: OutlineInputBorder(
-  //                             borderRadius: BorderRadius.circular(12),
-  //                           ),
-  //                         ),
-  //                       ),
-  //                       const SizedBox(height: 16),
-  //
-  //                       TextField(
-  //                         controller: quantityController,
-  //                         textInputAction: TextInputAction.done,
-  //                         keyboardType: const TextInputType.numberWithOptions(
-  //                           decimal: true,
-  //                         ),
-  //                         decoration: InputDecoration(
-  //                           labelText: "Quantity",
-  //                           border: OutlineInputBorder(
-  //                             borderRadius: BorderRadius.circular(12),
-  //                           ),
-  //                         ),
-  //                       ),
-  //
-  //                       const SizedBox(height: 16),
-  //
-  //                       DropdownButtonFormField<String>(
-  //                         value: selectedMealTime,
-  //                         decoration: InputDecoration(
-  //                           labelText: "Meal Time",
-  //                           border: OutlineInputBorder(
-  //                             borderRadius: BorderRadius.circular(12),
-  //                           ),
-  //                         ),
-  //                         items: mealTimes
-  //                             .map(
-  //                               (meal) => DropdownMenuItem(
-  //                                 value: meal,
-  //                                 child: Text(
-  //                                   meal[0].toUpperCase() + meal.substring(1),
-  //                                 ),
-  //                               ),
-  //                             )
-  //                             .toList(),
-  //                         onChanged: (value) {
-  //                           if (value != null) {
-  //                             setModalState(() {
-  //                               selectedMealTime = value;
-  //                             });
-  //                           }
-  //                         },
-  //                       ),
-  //                       if (searchedRecipes.isNotEmpty) ...[
-  //                         const SizedBox(height: 10),
-  //
-  //                         Container(
-  //                           constraints: const BoxConstraints(maxHeight: 250),
-  //                           decoration: BoxDecoration(
-  //                             color: Colors.white,
-  //                             borderRadius: BorderRadius.circular(12),
-  //                             border: Border.all(
-  //                               color: const Color(0xFFE4E4E4),
-  //                             ),
-  //                             boxShadow: [
-  //                               BoxShadow(
-  //                                 color: Colors.black.withOpacity(0.05),
-  //                                 blurRadius: 8,
-  //                                 offset: const Offset(0, 4),
-  //                               ),
-  //                             ],
-  //                           ),
-  //                           child: ListView.separated(
-  //                             shrinkWrap: true,
-  //                             padding: const EdgeInsets.all(8),
-  //                             itemCount: searchedRecipes.length,
-  //                             separatorBuilder: (_, __) =>
-  //                                 const Divider(height: 1),
-  //                             itemBuilder: (context, index) {
-  //                               final recipe = searchedRecipes[index];
-  //
-  //                               return ListTile(
-  //                                 leading: ClipRRect(
-  //                                   borderRadius: BorderRadius.circular(8),
-  //                                   child: Image.network(
-  //                                     'https://datatools.sjri.res.in/static/VD/food_images_large/${recipe.recipeCode}.jpg',
-  //                                     width: 40,
-  //                                     height: 40,
-  //                                     fit: BoxFit.cover,
-  //                                     errorBuilder: (_, __, ___) =>
-  //                                         const Icon(Icons.fastfood),
-  //                                   ),
-  //                                 ),
-  //                                 title: Text(recipe.recipeName),
-  //                                 onTap: () {
-  //                                   recipeController.text = recipe.recipeName;
-  //
-  //                                   setState(() {
-  //                                     selectedRecipe = recipe;
-  //                                     searchedRecipes.clear();
-  //                                   });
-  //
-  //                                   FocusScope.of(context).unfocus();
-  //                                 },
-  //                               );
-  //                             },
-  //                           ),
-  //                         ),
-  //                       ],
-  //                       const SizedBox(height: 24),
-  //
-  //                       SizedBox(
-  //                         width: double.infinity,
-  //                         height: 54,
-  //                         child: ElevatedButton.icon(
-  //                           // onPressed: () async {
-  //                           //   final String enteredFoodName = recipeController
-  //                           //       .text
-  //                           //       .trim();
-  //                           //   final String enteredQuantity = quantityController
-  //                           //       .text
-  //                           //       .trim();
-  //                           //
-  //                           //   if (enteredFoodName.isEmpty) {
-  //                           //     AppSnackBar.show(
-  //                           //       sheetContext,
-  //                           //       message: "Meal name cannot be empty",
-  //                           //       type: SnackBarType.error,
-  //                           //     );
-  //                           //     return;
-  //                           //   }
-  //                           //
-  //                           //   if (enteredQuantity.isEmpty ||
-  //                           //       double.tryParse(enteredQuantity) == null ||
-  //                           //       double.parse(enteredQuantity) <= 0) {
-  //                           //     AppSnackBar.show(
-  //                           //       sheetContext,
-  //                           //       message:
-  //                           //           "Please enter a valid quantity greater than 0",
-  //                           //       type: SnackBarType.error,
-  //                           //     );
-  //                           //     return;
-  //                           //   }
-  //                           //   try {
-  //                           //     await _dietRepo.editRecall(
-  //                           //       recallId: item['id'],
-  //                           //       foodName: recipeController.text,
-  //                           //       quantity: quantityController.text,
-  //                           //       mealSlot: selectedMealTime,
-  //                           //       didEatAsPlanned:
-  //                           //           widget.didEatPlanned ?? false,
-  //                           //     );
-  //                           //
-  //                           //     Navigator.pop(context);
-  //                           //
-  //                           //     await _fetchRecall(selectedDate);
-  //                           //   } catch (e) {
-  //                           //     AppSnackBar.show(
-  //                           //       context,
-  //                           //       message: "Failed to update meal",
-  //                           //       type: SnackBarType.error,
-  //                           //     );
-  //                           //   }
-  //                           // },
-  //                           onPressed: () async {
-  //                             print("===== UPDATE BUTTON PRESSED =====");
-  //
-  //                             final enteredFoodName = recipeController.text
-  //                                 .trim();
-  //                             final enteredQuantity = quantityController.text
-  //                                 .trim();
-  //                             print("Before validation");
-  //
-  //                             if (enteredFoodName.isEmpty) {
-  //                               AppSnackBar.show(
-  //                                 sheetContext,
-  //                                 message: "Meal name cannot be empty",
-  //                                 type: SnackBarType.error,
-  //                               );
-  //                               return;
-  //                             }
-  //
-  //                             if (enteredQuantity.isEmpty ||
-  //                                 double.tryParse(enteredQuantity) == null ||
-  //                                 double.parse(enteredQuantity) <= 0) {
-  //                               AppSnackBar.show(
-  //                                 sheetContext,
-  //                                 message:
-  //                                     "Please enter a valid quantity greater than 0",
-  //                                 type: SnackBarType.error,
-  //                               );
-  //                               return;
-  //                             }
-  //
-  //                             final shouldUpdate = await _shouldProceedWithEdit(
-  //                               currentItem: item,
-  //                               mealSlot: selectedMealTime,
-  //                             );
-  //
-  //                             if (!shouldUpdate) {
-  //                               return;
-  //                             }
-  //
-  //                             try {
-  //                               await _dietRepo.editRecall(
-  //                                 recallId: item['id'],
-  //                                 foodName: recipeController.text,
-  //                                 quantity: quantityController.text,
-  //                                 mealSlot: selectedMealTime,
-  //                               );
-  //
-  //                               Navigator.pop(context);
-  //
-  //                               await _fetchRecall(selectedDate);
-  //                             } catch (e) {
-  //                               AppSnackBar.show(
-  //                                 context,
-  //                                 message: "Failed to update meal",
-  //                                 type: SnackBarType.error,
-  //                               );
-  //                             }
-  //                           },
-  //                           icon: const Icon(Icons.check),
-  //                           label: const Text("Update Meal"),
-  //                           style: ElevatedButton.styleFrom(
-  //                             backgroundColor: const Color(0xFF008C5E),
-  //                             foregroundColor: Colors.white,
-  //                           ),
-  //                         ),
-  //                       ),
-  //                     ],
-  //                   ),
-  //                 ),
-  //               ),
-  //             );
-  //           },
-  //         ),
-  //       );
-  //     },
-  //   );
-  // }
-
-  // Future<bool> _shouldProceedWithSave() async {
-  //   print("\n========== _shouldProceedWithSave ==========");
-  //
-  //   print("selectedRecipe = ${selectedRecipe?.recipeCode}");
-  //   print("selectedMealType = $selectedMealType");
-  //   print("selectedMeals Count = ${selectedMeals.length}");
-  //   print("selectedMealGroups = $selectedMealGroups");
-  //   print("quantity = ${quantityController.text}");
-  //   print("recallItems Count = ${recallItems.length}");
-  //
-  //   //--------------------------------------------------
-  //   // Determine current meal slot
-  //   //--------------------------------------------------
-  //
-  //   String mealSlot = "";
-  //
-  //   if (selectedMeals.isNotEmpty) {
-  //     print("\n📦 BULK SAVE");
-  //
-  //     for (final meal in selectedMeals) {
-  //       print(
-  //         "Selected Meal -> ${meal.recipeCode} | ${meal.mealType} | ${meal.quantity}",
-  //       );
-  //     }
-  //
-  //     mealSlot = selectedMeals.first.mealType.trim().toLowerCase();
-  //
-  //     print("Meal slot resolved from selectedMeals = $mealSlot");
-  //   } else if (selectedMealGroups.isNotEmpty) {
-  //     print("\n📋 PLANNED MEAL");
-  //
-  //     mealSlot = selectedMealGroups.first.trim().toLowerCase();
-  //
-  //     print("Meal slot resolved from selectedMealGroups = $mealSlot");
-  //   } else {
-  //     print("\n🥣 MANUAL RECIPE");
-  //
-  //     if (selectedRecipe == null) {
-  //       print("selectedRecipe is NULL");
-  //       return true;
-  //     }
-  //
-  //     final qty = double.tryParse(quantityController.text.trim()) ?? 0;
-  //
-  //     if (qty <= 0) {
-  //       print("Quantity invalid");
-  //       return true;
-  //     }
-  //
-  //     mealSlot = selectedMealType.trim().toLowerCase();
-  //
-  //     print("Meal slot resolved from selectedMealType = $mealSlot");
-  //   }
-  //
-  //   //--------------------------------------------------
-  //   // Safety
-  //   //--------------------------------------------------
-  //
-  //   if (mealSlot.isEmpty) {
-  //     print("Meal slot empty. Skipping dialog.");
-  //     return true;
-  //   }
-  //
-  //   final limit = mealSlot == "snacks" ? 500 : 750;
-  //
-  //   print("\nMeal Slot = $mealSlot");
-  //   print("Limit = $limit");
-  //
-  //   //--------------------------------------------------
-  //   // Calculate calories
-  //   //--------------------------------------------------
-  //
-  //   double totalCalories = 0;
-  //
-  //   print("\n------------- RECALL ITEMS -------------");
-  //   for (final item in recallItems) {
-  //     print(
-  //       "${item['meal_slot']} | ${item['food_name']} | ${item['energy_kcal']}",
-  //     );
-  //   }
-  //
-  //   for (int i = 0; i < recallItems.length; i++) {
-  //     final item = recallItems[i];
-  //
-  //     final itemMealSlot = (item["meal_slot"] ?? "")
-  //         .toString()
-  //         .trim()
-  //         .toLowerCase();
-  //
-  //     final energy = double.tryParse(item["energy_kcal"].toString()) ?? 0;
-  //
-  //     print(
-  //       "Item $i -> slot=$itemMealSlot energy=$energy food=${item["food_name"]}",
-  //     );
-  //
-  //     if (itemMealSlot == mealSlot) {
-  //       totalCalories += energy;
-  //
-  //       print("✅ MATCH");
-  //       print("Running Total = $totalCalories");
-  //     } else {
-  //       print("❌ NO MATCH");
-  //     }
-  //   }
-  //
-  //   print("----------------------------------------");
-  //   print("Meal Slot       = $mealSlot");
-  //   print("Total Calories  = $totalCalories");
-  //   print("Limit           = $limit");
-  //   print("----------------------------------------");
-  //
-  //   if (totalCalories <= limit) {
-  //     print("Calories within limit.");
-  //     return true;
-  //   }
-  //
-  //   print("Calories exceeded. Showing dialog...");
-  //
-  //   final result = await _showConfirmationDialog(
-  //     totalCalories,
-  //     limit,
-  //     mealSlot,
-  //   );
-  //
-  //   print("Dialog Result = $result");
-  //
-  //   return result ?? false;
-  // }
   Future<bool> _shouldProceedWithSave() async {
     print("\n========== _shouldProceedWithSave ==========");
 
@@ -2278,7 +1672,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
     print("quantity = ${quantityController.text}");
     print("recallItems Count = ${recallItems.length}");
 
-    // Early validation for meal type
     if (selectedMealType.toLowerCase() == 'none' && selectedMeals.isEmpty) {
       print("❌ Meal type is 'None' and no bulk meals selected");
       return false;
@@ -2324,7 +1717,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
       print("Meal slot resolved from selectedMealType = $mealSlot");
     }
 
-    // Safety check
     if (mealSlot.isEmpty || mealSlot == 'none') {
       print("Meal slot empty or 'none'. Skipping dialog.");
       return false;
@@ -2354,40 +1746,20 @@ class _LogMealScreenState extends State<LogMealScreen> {
 
       final energy = double.tryParse(item["energy_kcal"].toString()) ?? 0;
 
-      print(
-        "Item $i -> slot=$itemMealSlot energy=$energy food=${item["food_name"]}",
-      );
-
       if (itemMealSlot == mealSlot) {
         totalCalories += energy;
-
-        print("✅ MATCH");
-        print("Running Total = $totalCalories");
-      } else {
-        print("❌ NO MATCH");
-      }
+      } else {}
     }
-
-    print("----------------------------------------");
-    print("Meal Slot       = $mealSlot");
-    print("Total Calories  = $totalCalories");
-    print("Limit           = $limit");
-    print("----------------------------------------");
 
     if (totalCalories <= limit) {
-      print("Calories within limit.");
       return true;
     }
-
-    print("Calories exceeded. Showing dialog...");
 
     final result = await _showConfirmationDialog(
       totalCalories,
       limit,
       mealSlot,
     );
-
-    print("Dialog Result = $result");
 
     return result ?? false;
   }
@@ -2397,11 +1769,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
     int limit,
     String mealSlot,
   ) {
-    print("\n========== SHOW DIALOG ==========");
-    print("Meal Slot = $mealSlot");
-    print("Total Calories = $totalCalories");
-    print("Limit = $limit");
-
     final title = mealSlot.isNotEmpty
         ? "${mealSlot[0].toUpperCase()}${mealSlot.substring(1)}"
         : "Meal";
@@ -2420,14 +1787,12 @@ class _LogMealScreenState extends State<LogMealScreen> {
         actions: [
           TextButton(
             onPressed: () {
-              print("❌ User tapped Cancel");
               Navigator.pop(context, false);
             },
             child: const Text("Cancel"),
           ),
           ElevatedButton(
             onPressed: () {
-              print("✅ User tapped Log Anyway");
               Navigator.pop(context, true);
             },
             child: const Text("Log Anyway"),
@@ -2438,22 +1803,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
   }
 
   Future<bool> _shouldProceedWithMealPlanUpdate(MealPlanModel meal) async {
-    print("\n========== _shouldProceedWithMealPlanUpdate ==========");
-
     final mealSlot = meal.mealType.trim().toLowerCase();
     final limit = mealSlot == "snacks" ? 500 : 750;
 
-    print("Meal Slot = $mealSlot");
-    print("Limit = $limit");
-
     double totalCalories = 0;
-
-    print("\n------------- RECALL ITEMS -------------");
-    for (final item in recallItems) {
-      print(
-        "${item['meal_slot']} | ${item['food_name']} | ${item['energy_kcal']}",
-      );
-    }
 
     for (final item in recallItems) {
       final itemMealSlot = (item["meal_slot"] ?? "")
@@ -2468,24 +1821,11 @@ class _LogMealScreenState extends State<LogMealScreen> {
       final calories = double.tryParse(item["energy_kcal"].toString()) ?? 0;
 
       totalCalories += calories;
-
-      print(
-        "Adding ${item["food_name"]} -> $calories kcal | Total = $totalCalories",
-      );
     }
-
-    print("----------------------------------------");
-    print("Meal Slot      = $mealSlot");
-    print("Total Calories = $totalCalories");
-    print("Limit          = $limit");
-    print("----------------------------------------");
 
     if (totalCalories <= limit) {
-      print("Calories within limit.");
       return true;
     }
-
-    print("Calories exceeded. Showing dialog...");
 
     final result = await _showConfirmationDialog(
       totalCalories,
@@ -2731,7 +2071,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
               value: selectedMealType,
               isExpanded: true,
               borderRadius: BorderRadius.circular(16),
-              // Rounded popup menu
               dropdownColor: Colors.white,
               elevation: 6,
               icon: Container(
@@ -2813,7 +2152,30 @@ class _LogMealScreenState extends State<LogMealScreen> {
         ),
 
         const SizedBox(height: 6),
-
+        Align(
+          alignment: Alignment.topRight,
+          child: ElevatedButton.icon(
+            onPressed: () async {
+              await _openLoggedItems();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE1F8ED),
+              foregroundColor: const Color(0xFF008C5E),
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: Color(0xFFBAE6D1)),
+              ),
+            ),
+            icon: const Icon(Icons.history_rounded, size: 19),
+            label: const Text(
+              "Show Logged Meals",
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         Container(height: 1, color: const Color(0xFFD7D7D7)),
 
         const SizedBox(height: 24),
@@ -2883,23 +2245,19 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   )
                 : Stack(
                     children: [
-                      Positioned(
-                        top: 12,
-                        right: 12,
+                      Align(
+                        alignment: Alignment.center,
                         child: GestureDetector(
                           onTap: () {
                             _openImageSourcePicker(isPreMeal: true);
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(24),
                             decoration: const BoxDecoration(
-                              color: Colors.black54,
+                              color: Colors.white54,
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(
-                              Icons.refresh,
-                              color: Colors.white,
-                            ),
+                            child: const Icon(Icons.add, color: Colors.black),
                           ),
                         ),
                       ),
@@ -2907,8 +2265,49 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   ),
           ),
         ),
+        const SizedBox(height: 8),
 
-        const SizedBox(height: 30),
+        GestureDetector(
+          onTap: () async {
+            final isValid = await _validateMealTypeSelection();
+            if (!isValid) return;
+            _openImageSourcePicker(isPreMeal: true);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE0F2FE),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBAE6FD)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.add_a_photo_outlined,
+                  size: 18,
+                  color: Color(0xFF0284C7),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Add more pre-meal photos',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0369A1),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 12,
+                  color: Color(0xFF0369A1),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 15),
 
         Row(
           children: [
@@ -2977,23 +2376,19 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   )
                 : Stack(
                     children: [
-                      Positioned(
-                        top: 12,
-                        right: 12,
+                      Align(
+                        alignment: Alignment.center,
                         child: GestureDetector(
                           onTap: () {
                             _openImageSourcePicker(isPreMeal: false);
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(24),
                             decoration: const BoxDecoration(
-                              color: Colors.black54,
+                              color: Colors.white54,
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(
-                              Icons.refresh,
-                              color: Colors.white,
-                            ),
+                            child: const Icon(Icons.add, color: Colors.black),
                           ),
                         ),
                       ),
@@ -3001,8 +2396,49 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   ),
           ),
         ),
+        const SizedBox(height: 12),
+        GestureDetector(
+          onTap: () async {
+            final isValid = await _validateMealTypeSelection();
+            if (!isValid) return;
+            _openImageSourcePicker(isPreMeal: false);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE0F2FE),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBAE6FD)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.add_a_photo_outlined,
+                  size: 18,
+                  color: Color(0xFF0284C7),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Add more post-meal photos',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0369A1),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 12,
+                  color: Color(0xFF0369A1),
+                ),
+              ],
+            ),
+          ),
+        ),
 
-        const SizedBox(height: 34),
+        const SizedBox(height: 18),
       ],
     );
   }
@@ -3146,18 +2582,19 @@ class _LogMealScreenState extends State<LogMealScreen> {
                           setState(() {
                             selectedRecipe = recipe;
                             searchedRecipes.clear();
+                            recipeUnit = null;
                             isLoadingUnits = true;
                           });
 
-                          recipeUnits = await _fetchRecipeUnitValues(
-                            recipe.recipeCode ?? "",
+                          final unit = await _recipeRepository.fetchRecipeUnit(
+                            recipe.recipeCode,
                           );
 
-                          if (mounted) {
-                            setState(() {
-                              isLoadingUnits = false;
-                            });
-                          }
+                          if (!mounted) return;
+                          setState(() {
+                            recipeUnit = unit;
+                            isLoadingUnits = false;
+                          });
                         },
 
                         child: Container(
@@ -3444,29 +2881,28 @@ class _LogMealScreenState extends State<LogMealScreen> {
                             ),
 
                             const SizedBox(height: 8),
-
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: recipeUnits.map((unit) {
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
+                            if (recipeUnit == null)
+                              Text(
+                                "Unit not available",
+                                style: TextStyle(color: Colors.grey.shade600),
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  recipeUnit!.unit,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w500,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    unit,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
+                                ),
+                              ),
                           ],
                         ),
                 ),
@@ -3511,16 +2947,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
         onPressed: _isSaving
             ? null
             : () async {
-                print("========================================");
-                print("🟢 SAVE BUTTON PRESSED");
-                print("isImage: $isImage");
-                print("selectedRecipe: ${selectedRecipe?.recipeCode}");
-                print("selectedMealType: $selectedMealType");
-                print("quantity: ${quantityController.text}");
-                print("selectedMeals count: ${selectedMeals.length}");
-                print("selectedMealGroups: $selectedMealGroups");
-                print("========================================");
-
                 final bool hasBulkSelections = selectedMeals.isNotEmpty;
 
                 if (!hasBulkSelections &&
@@ -3536,14 +2962,8 @@ class _LogMealScreenState extends State<LogMealScreen> {
                 setState(() => _isSaving = true);
 
                 try {
-                  print("➡️ Entered try block");
-
                   if (isImage) {
-                    print("📷 Image logging flow");
-
                     if (preMealImage == null) {
-                      print("❌ No pre meal image selected");
-
                       AppSnackBar.show(
                         context,
                         message: "Please capture a pre-meal image first",
@@ -3553,8 +2973,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
                       setState(() => _isSaving = false);
                       return;
                     } else {
-                      print("✅ Pre meal image found");
-
                       AppSnackBar.show(
                         context,
                         message:
@@ -3565,19 +2983,10 @@ class _LogMealScreenState extends State<LogMealScreen> {
                   }
 
                   if (!isImage) {
-                    print("🍽 Manual meal logging flow");
-                    print("hasBulkSelections = $hasBulkSelections");
-
                     if (!hasBulkSelections) {
-                      print("➡️ Manual recipe flow");
-
                       final enteredQuantity = quantityController.text.trim();
 
-                      print("enteredQuantity = $enteredQuantity");
-
                       if (selectedRecipe == null) {
-                        print("❌ selectedRecipe is NULL");
-
                         AppSnackBar.show(
                           context,
                           message:
@@ -3589,13 +2998,9 @@ class _LogMealScreenState extends State<LogMealScreen> {
                         return;
                       }
 
-                      print("✅ selectedRecipe = ${selectedRecipe!.recipeCode}");
-
                       if (enteredQuantity.isEmpty ||
                           double.tryParse(enteredQuantity) == null ||
                           double.parse(enteredQuantity) <= 0) {
-                        print("❌ Invalid quantity");
-
                         AppSnackBar.show(
                           context,
                           message:
@@ -3606,9 +3011,6 @@ class _LogMealScreenState extends State<LogMealScreen> {
                         setState(() => _isSaving = false);
                         return;
                       }
-
-                      print("✅ Quantity valid");
-                      print("✅ Proceeding with save");
                     } else {
                       if (selectedMeals.isEmpty) {
                         AppSnackBar.show(
@@ -3622,39 +3024,21 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     }
                   }
 
-                  print("========================================");
-                  print("🚦 ALL VALIDATIONS PASSED");
-                  print("About to run calorie confirmation");
-                  print("========================================");
-
                   final shouldSave = await _shouldProceedWithSave();
 
-                  print("========================================");
-                  print("shouldSave = $shouldSave");
-                  print("========================================");
-
                   if (!shouldSave) {
-                    print("❌ User cancelled save");
                     setState(() => _isSaving = false);
                     return;
                   }
 
-                  print("🔥 BEFORE targetDateString");
                   final targetDateString =
                       "${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}";
 
-                  print("📅 targetDate = $targetDateString");
-
                   if (!isImage) {
                     if (selectedMeals.isNotEmpty) {
-                      print("📦 Bulk meal save");
-                      print("Meal count = ${selectedMeals.length}");
+                      ;
 
                       for (final meal in selectedMeals) {
-                        print(
-                          "➡️ Saving ${meal.recipeCode} (${meal.mealType}) qty=${meal.quantity}",
-                        );
-
                         await _dietRecallRepository.logViaSearchChoose(
                           recipeCode: meal.recipeCode ?? "",
                           mealSlot: meal.mealType.toLowerCase(),
@@ -3663,15 +3047,8 @@ class _LogMealScreenState extends State<LogMealScreen> {
                           date: targetDateString,
                           unit: meal.quantityUnit.toString(),
                         );
-
-                        print("✅ Saved ${meal.recipeCode}");
                       }
                     } else {
-                      print("🥣 Saving manual recipe");
-                      print("recipeCode = ${selectedRecipe?.recipeCode}");
-                      print("mealSlot = ${selectedMealType.toLowerCase()}");
-                      print("quantity = ${quantityController.text.trim()}");
-
                       await _dietRecallRepository.logViaSearchChoose(
                         recipeCode: selectedRecipe?.recipeCode ?? "",
                         mealSlot: selectedMealType.toLowerCase(),
@@ -3680,12 +3057,8 @@ class _LogMealScreenState extends State<LogMealScreen> {
                         date: targetDateString,
                         unit: recipeUnits.isNotEmpty ? recipeUnits.first : "g",
                       );
-
-                      print("✅ Manual recipe saved");
                     }
                   } else if (isImage && preMealImage != null) {
-                    print("📷 Saving image meal");
-
                     await _dietRecallRepository.logViaSearchChoose(
                       recipeCode: selectedRecipe?.recipeCode ?? "",
                       mealSlot: selectedMealType.toLowerCase(),
@@ -3693,11 +3066,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
                       planId: planId ?? "",
                       date: targetDateString,
                     );
-
-                    print("✅ Image meal saved");
                   }
-
-                  print("🎉 Save completed successfully");
 
                   if (!mounted) return;
 
@@ -3707,11 +3076,7 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     type: SnackBarType.success,
                   );
 
-                  print("🔄 Fetching recall");
-
                   await _fetchRecall(selectedDate);
-
-                  print("🧹 Clearing form");
 
                   setState(() {
                     searchController.clear();
@@ -3722,26 +3087,16 @@ class _LogMealScreenState extends State<LogMealScreen> {
                     preMealImage = null;
                     postMealImage = null;
                   });
-
-                  print("✅ Done");
                 } catch (e, st) {
-                  print("❌ ERROR");
-                  print(e);
-                  print(st);
-
                   AppSnackBar.show(
                     context,
                     message: "Failed to save: $e",
                     type: SnackBarType.error,
                   );
                 } finally {
-                  print("🏁 Finally block");
-
                   if (mounted) {
                     setState(() => _isSaving = false);
                   }
-
-                  print("========================================");
                 }
               },
         style: ElevatedButton.styleFrom(
@@ -3856,6 +3211,7 @@ class _ImagePreviewBottomSheet extends StatefulWidget {
   final String? planId;
   final dynamic dietRecallRepository;
   final VoidCallback onSaved;
+  final DateTime date;
 
   const _ImagePreviewBottomSheet({
     required this.file,
@@ -3864,6 +3220,7 @@ class _ImagePreviewBottomSheet extends StatefulWidget {
     required this.planId,
     required this.dietRecallRepository,
     required this.onSaved,
+    required this.date,
   });
 
   @override
@@ -3906,7 +3263,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
       return;
     }
 
-
     setState(() {
       _isSaving = true;
     });
@@ -3915,6 +3271,8 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
       final notesText = _notesController.text.trim();
 
       final String? notes = notesText.isEmpty ? null : notesText;
+      final targetDateString =
+          "${widget.date.year}-${widget.date.month.toString().padLeft(2, '0')}-${widget.date.day.toString().padLeft(2, '0')}";
 
       debugPrint("================================");
       debugPrint("📝 Meal Type: $mealType");
@@ -3922,7 +3280,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
       debugPrint("📝 Notes Length: ${notes?.length ?? 0}");
       debugPrint("📤 Uploading image...");
       debugPrint("================================");
-
 
       final imageUrl = await widget.dietRecallRepository.uploadMealImage(
         file: widget.file,
@@ -3936,17 +3293,16 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
         throw Exception("Image upload returned an empty URL");
       }
 
-
       await widget.dietRecallRepository.saveImageRecall(
         imageUrlPre: widget.isPreMeal ? imageUrl.toString() : "",
         imageUrlPost: !widget.isPreMeal ? imageUrl.toString() : null,
         mealSlot: mealType.toLowerCase(),
         planId: widget.planId ?? "",
         note: notes,
+        date: targetDateString,
       );
 
       debugPrint("✅ Image recall saved successfully");
-
 
       if (!mounted) return;
 
@@ -3982,11 +3338,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
     if (_isSaving) return;
 
     Navigator.of(context).pop();
-
-    // We intentionally don't call _openCamera here.
-    //
-    // The parent screen should handle reopening the camera
-    // after this bottom sheet has completely closed.
   }
 
   @override
@@ -4005,9 +3356,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
           height: mediaQuery.size.height * 0.92,
           child: Column(
             children: [
-              // --------------------------------
-              // TOP BAR
-              // --------------------------------
               Container(
                 height: 50,
                 width: double.infinity,
@@ -4040,9 +3388,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
                 ),
               ),
 
-              // --------------------------------
-              // IMAGE
-              // --------------------------------
               Expanded(
                 child: Container(
                   width: double.infinity,
@@ -4060,9 +3405,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
                 ),
               ),
 
-              // --------------------------------
-              // NOTES
-              // --------------------------------
               Container(
                 width: double.infinity,
                 color: Colors.grey[900],
@@ -4106,15 +3448,11 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
                 ),
               ),
 
-              // --------------------------------
-              // BUTTONS
-              // --------------------------------
               Container(
                 color: Colors.grey[900],
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 child: Row(
                   children: [
-                    // RETAKE
                     Expanded(
                       child: OutlinedButton(
                         onPressed: _isSaving ? null : _retake,
@@ -4135,7 +3473,6 @@ class _ImagePreviewBottomSheetState extends State<_ImagePreviewBottomSheet> {
 
                     const SizedBox(width: 12),
 
-                    // SAVE
                     Expanded(
                       child: ElevatedButton(
                         onPressed: _isSaving ? null : _saveImage,

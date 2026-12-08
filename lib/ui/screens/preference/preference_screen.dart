@@ -1,33 +1,86 @@
 import 'package:adam/core/constants/api_endpoints.dart';
 import 'package:adam/data/models/preference_model.dart';
+import 'package:adam/data/repositories/preference_repository.dart';
 import 'package:adam/ui/screens/dashboard/dashboard_wrapper.dart';
 import 'package:adam/ui/screens/preference/progress_bar.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../bloc/preference/preference_bloc.dart';
+import '../../../data/repositories/profile_repository.dart';
 import 'food_tile.dart';
 
-class PreferenceScreen extends StatefulWidget {
+class PreferenceScreen extends StatelessWidget {
   const PreferenceScreen({super.key});
 
   @override
-  State<PreferenceScreen> createState() => _PreferenceScreenState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => PreferenceBloc(repository: PreferenceRepository()),
+      child: const _PreferenceView(),
+    );
+  }
 }
 
-class _PreferenceScreenState extends State<PreferenceScreen> {
+class _PreferenceView extends StatefulWidget {
+  const _PreferenceView();
+
+  @override
+  State<_PreferenceView> createState() => _PreferenceViewState();
+}
+
+class _PreferenceViewState extends State<_PreferenceView> {
+  static const int _dietSteps = 1;
+  static const int _mealSteps = 8;
+
   int currentStep = 1;
-  final int totalSteps = 7;
-  bool _isLoading = false;
+  final int totalSteps = _dietSteps + _mealSteps;
+
+  bool _isLoading = true;
+  bool _isSaving = false;
+
   final List<PreferenceModel> breakfastOptions = [];
+  final List<PreferenceModel> beverageOptions = [];
+  final List<PreferenceModel> sideDishBreakfastOptions = [];
   final List<PreferenceModel> lunchOptions = [];
+  final List<PreferenceModel> sideDishLunchOptions = [];
   final List<PreferenceModel> dinnerOptions = [];
+  final List<PreferenceModel> sideDishDinnerOptions = [];
   final List<PreferenceModel> snackOptions = [];
+
   String? selectedDietaryIds;
-  final Set<String> selectedDietaryRestrictionIds = {};
   final Set<String> selectedBreakfastIds = {};
+  final Set<String> selectedBeverageIds = {};
+  final Set<String> selectedBreakfastSideIds = {};
   final Set<String> selectedLunchIds = {};
+  final Set<String> selectedLunchSideIds = {};
   final Set<String> selectedDinnerIds = {};
+  final Set<String> selectedDinnerSideIds = {};
   final Set<String> selectedSnackIds = {};
+
+  final Set<String> selectedNonVegDays = {};
+  final Set<String> selectedNonVegPrefs = {};
+  bool preferMillet = false;
+
+  static const List<String> _weekDays = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+  static const List<String> _nonVegItems = [
+    'Chicken',
+    'Beef',
+    'Pork',
+    'Fish',
+    'Goat',
+    'Sheep',
+    'Egg',
+  ];
+
   bool showClock = false;
   late final SupabaseClient _supabase;
   final ScrollController _scrollController = ScrollController();
@@ -42,52 +95,47 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
   bool tempIsAm = true;
   bool takeThirdSideLunch = false;
   bool takeBeverage = false;
+  bool takeBreakfastSide = false;
   bool takeLunchSide = false;
   bool takeDinnerSide = false;
-  Set<String> selectedBeverageIds = {};
-  Set<String> selectedLunchSideIds = {};
-  Set<String> selectedDinnerSideIds = {};
-  final List<PreferenceModel> beverageOptions = [];
-  final List<PreferenceModel> sideDishLunchOptions = [];
-  final List<PreferenceModel> sideDishDinnerOptions = [];
   bool snackEnabled = false;
   bool isSnackLoading = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  final Map<String, double> _activityMinutes = {};
-  final Map<String, Set<int>> _selectedDays = {};
   bool isActivityLoading = false;
   String? selectedActivityLevel;
   String? selectedGender;
+
   final List<PreferenceModel> dietaryOptions = [
-    PreferenceModel(id: 'Veg', title: 'Vegetarian', icon: Icons.eco),
-    PreferenceModel(id: 'Non Veg', title: 'Non-Veg', icon: Icons.set_meal),
+    PreferenceModel(id: 'Veg', title: 'Veg', icon: Icons.eco),
+    PreferenceModel(id: 'Non Veg', title: 'Non Veg', icon: Icons.set_meal),
     PreferenceModel(id: 'Eggtarian', title: 'Eggtarian', icon: Icons.egg),
     PreferenceModel(id: 'Vegan', title: 'Vegan', icon: Icons.grass),
-    PreferenceModel(
-      id: 'Gluten Free',
-      title: 'Gluten Free',
-      icon: Icons.no_food,
-    ),
+    PreferenceModel(id: 'Ovo Veg', title: 'Ovo Veg', icon: Icons.grass),
   ];
+
+  String get _userId {
+    final email = _supabase.auth.currentUser?.email ?? '';
+    return email.split('@').first.toUpperCase();
+  }
 
   @override
   void initState() {
     super.initState();
     _supabase = Supabase.instance.client;
+    _isLoading = true;
 
-    _initializeApp();
+    context.read<PreferenceBloc>().add(LoadPreferencesEvent());
+
+    _loadExistingData();
+    _loadProfile();
   }
 
-  Future<void> _initializeApp() async {
-    setState(() => _isLoading = true);
-
-    await recipeList();
-
-    await _loadExistingData();
-    await _loadMeals();
-
-    setState(() => _isLoading = false);
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   void _clearSearch() {
@@ -95,80 +143,66 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
     _searchQuery = '';
   }
 
-  Future<void> _loadMeals() async {
+  Future<void> _loadProfile() async {
     try {
-      final email = _supabase.auth.currentUser?.email ?? '';
-      final userId = email.split('@').first.toUpperCase();
-
-      final response = await _supabase
-          .from('BE_Preference_onboarding')
-          .select()
-          .eq('user_id', userId);
-
-      PreferenceModel? findItem(List<PreferenceModel> options, String val) {
-        return options.where((e) => e.code == val || e.id == val).firstOrNull;
+      final data = await PreferenceRepository().getProfile();
+      if (data.isEmpty) {
+        await _loadExistingData();
+        return;
       }
 
-      for (var row in response) {
-        final mealTime = row['meal_time'];
-        final dishType = row['dish_type'];
-        final val = row['sub_category'];
+      String norm(dynamic v) =>
+          v.toString().toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
 
-        if (mealTime == "Breakfast" && dishType == "Main") {
-          final item = findItem(breakfastOptions, val);
-          if (item != null) selectedBreakfastIds.add(item.id);
-        } else if (mealTime == "Breakfast" && dishType == "Beverage") {
-          final item = findItem(beverageOptions, val);
-          if (item != null) {
-            selectedBeverageIds.add(item.id);
-            takeBeverage = true;
-          }
-        } else if (mealTime == "Lunch" && dishType == "Main") {
-          final item = findItem(lunchOptions, val);
-          if (item != null) selectedLunchIds.add(item.id);
-        } else if (mealTime == "Lunch" && dishType == "Side") {
-          final item = findItem(sideDishLunchOptions, val);
-          if (item != null) {
-            selectedLunchSideIds.add(item.id);
-            takeLunchSide = true;
-          }
-        } else if (mealTime == "Dinner" && dishType == "Main") {
-          final item = findItem(dinnerOptions, val);
-          if (item != null) selectedDinnerIds.add(item.id);
-        } else if (mealTime == "Dinner" && dishType == "Side") {
-          final item = findItem(sideDishDinnerOptions, val);
-          if (item != null) {
-            selectedDinnerSideIds.add(item.id);
-            takeDinnerSide = true;
-          }
-        } else if (mealTime == "Snacks") {
-          final item = findItem(snackOptions, val);
-          if (item != null) {
-            selectedSnackIds.add(item.id);
-            snackEnabled = true;
-          }
-        }
+      final type = data['dietary_type'];
+      selectedDietaryIds = type == null
+          ? null
+          : dietaryOptions
+                .where((o) => norm(o.id) == norm(type))
+                .map((o) => o.id)
+                .firstOrNull;
+
+      Set<String> toChips(dynamic raw, List<String> labels) {
+        if (raw is! List) return {};
+        return raw
+            .map((e) => labels.where((l) => norm(l) == norm(e)).firstOrNull)
+            .whereType<String>()
+            .toSet();
       }
 
-      print("✅ Load complete. Breakfast IDs: $selectedBreakfastIds");
-      setState(() {});
+      selectedNonVegDays
+        ..clear()
+        ..addAll(toChips(data['non_veg_days'], _weekDays));
+
+      selectedNonVegPrefs
+        ..clear()
+        ..addAll(toChips(data['non_veg_types'], _nonVegItems));
+
+      preferMillet = data['millets_preferred'] == true;
+
+      if (mounted) setState(() {});
     } catch (e) {
-      print("❌ _loadMeals Error: $e");
+      debugPrint("❌ Profile load error: $e");
+      await _loadExistingData();
     }
+  }
+
+  Set<String> _splitCsv(dynamic raw) {
+    if (raw == null) return {};
+    return raw
+        .toString()
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
   }
 
   Future<void> _loadExistingData() async {
     try {
-      final email = _supabase.auth.currentUser?.email ?? '';
-
-      final userId = email.split('@').first.toUpperCase();
-      print("the user id is ${userId}");
-      if (userId == null) return;
-
       final response = await _supabase
           .from('BE_Preference_onboarding_details')
           .select()
-          .eq('user_id', userId)
+          .eq('user_id', _userId)
           .order('created_at', ascending: false)
           .limit(1);
 
@@ -176,175 +210,212 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
 
       final data = response.first;
 
-      print("🔥 FULL DATA: $data");
-      print("🔥 RAW diet_restrictions: ${data['diet_restrictions']}");
-      print("🔥 TYPE: ${data['diet_restrictions'].runtimeType}");
-
       selectedDietaryIds = data['dietary_type'];
-      print("🔥 DIETARY TYPE: $selectedDietaryIds");
 
-      final raw = data['diet_restrictions'];
-      selectedDietaryRestrictionIds.clear();
+      selectedNonVegDays
+        ..clear()
+        ..addAll(_splitCsv(data['non_veg_days']));
 
-      if (raw != null && raw.toString().trim().isNotEmpty) {
-        selectedDietaryRestrictionIds.addAll(
-          raw.toString().split(',').map((e) => e.trim()),
-        );
-      }
+      selectedNonVegPrefs
+        ..clear()
+        ..addAll(_splitCsv(data['non_veg_preferences']));
+
+      preferMillet = data['prefer_millet'] == true;
 
       if (data['breakfast_time'] != null) {
         final dt = DateTime.parse(data['breakfast_time']);
         breakfastTime = TimeOfDay(hour: dt.hour, minute: dt.minute);
       }
-
       if (data['lunch_time'] != null) {
         final dt = DateTime.parse(data['lunch_time']);
         lunchTime = TimeOfDay(hour: dt.hour, minute: dt.minute);
       }
-
       if (data['dinner_time'] != null) {
         final dt = DateTime.parse(data['dinner_time']);
         dinnerTime = TimeOfDay(hour: dt.hour, minute: dt.minute);
       }
 
-      setState(() {});
-
-      print(
-        "✅ breakfastTime: $breakfastTime, lunchTime: $lunchTime, dinnerTime: $dinnerTime",
-      );
+      if (mounted) setState(() {});
     } catch (e) {
       debugPrint("❌ Load error: $e");
     }
   }
 
-  Future<void> recipeList() async {
-    setState(() => _isLoading = true);
-    try {
-      final response = await _supabase
-          .from('SubCategory_Onboarding')
-          .select(
-            'SubCategory, Breakfast, Lunch, Dinner, Snacks ,Beverage, Side_dish_lunch, Side_dish_dinner, Code',
-          );
-
-      breakfastOptions.clear();
-      lunchOptions.clear();
-      dinnerOptions.clear();
-      snackOptions.clear();
-      beverageOptions.clear();
-      sideDishLunchOptions.clear();
-      sideDishDinnerOptions.clear();
-
-      bool isOne(dynamic value) {
-        if (value == null) return false;
-        return value.toString() == '1';
-      }
-
-      for (var item in response) {
-        final model = PreferenceModel(
-          id: item['SubCategory'].toString(),
-          title: item['SubCategory'].toString(),
-          code: item['Code'].toString(),
+  void _applyOptions(Map<String, List<dynamic>> byCategory) {
+    List<PreferenceModel> build(String category) {
+      return (byCategory[category] ?? []).map<PreferenceModel>((raw) {
+        final item = raw as Map;
+        final name = (item['sub_category'] ?? item['name'] ?? '').toString();
+        final code = (item['code'] ?? name).toString();
+        final apiImage = item['image_url']?.toString();
+        return PreferenceModel(
+          id: code,
+          title: name,
+          code: code,
+          imageUrl: (apiImage != null && apiImage.isNotEmpty) ? apiImage : null,
         );
-
-        if (isOne(item['Breakfast'])) breakfastOptions.add(model);
-        if (isOne(item['Lunch'])) lunchOptions.add(model);
-        if (isOne(item['Dinner'])) dinnerOptions.add(model);
-        if (isOne(item['Snacks'])) snackOptions.add(model);
-        if (isOne(item['Beverage'])) beverageOptions.add(model);
-        if (isOne(item['Side_dish_lunch'])) sideDishLunchOptions.add(model);
-        if (isOne(item['Side_dish_dinner'])) sideDishDinnerOptions.add(model);
-      }
-      print("Breakfast options count: ${breakfastOptions.length}");
-
-      for (final item in breakfastOptions.take(5)) {
-        print("OPTION => id=${item.id}, code=${item.code}");
-      }
-    } catch (e) {
-      debugPrint("Supabase error: $e");
+      }).toList();
     }
 
-    setState(() => _isLoading = false);
+    breakfastOptions
+      ..clear()
+      ..addAll(build('breakfast'));
+    beverageOptions
+      ..clear()
+      ..addAll(build('beverage'));
+    sideDishBreakfastOptions
+      ..clear()
+      ..addAll(build('side_dish_breakfast'));
+    lunchOptions
+      ..clear()
+      ..addAll(build('lunch'));
+    sideDishLunchOptions
+      ..clear()
+      ..addAll(build('side_dish_lunch'));
+    dinnerOptions
+      ..clear()
+      ..addAll(build('dinner'));
+    sideDishDinnerOptions
+      ..clear()
+      ..addAll(build('side_dish_dinner'));
+    snackOptions
+      ..clear()
+      ..addAll(build('snacks'));
+  }
+
+  void _applySelected(List<dynamic> rows) {
+    selectedBreakfastIds.clear();
+    selectedBeverageIds.clear();
+    selectedBreakfastSideIds.clear();
+    selectedLunchIds.clear();
+    selectedLunchSideIds.clear();
+    selectedDinnerIds.clear();
+    selectedDinnerSideIds.clear();
+    selectedSnackIds.clear();
+
+    String norm(dynamic v) => v.toString().trim().toLowerCase();
+
+    PreferenceModel? find(List<PreferenceModel> list, String v) {
+      final n = norm(v);
+      for (final e in list) {
+        if (norm(e.code ?? '') == n || norm(e.id) == n || norm(e.title) == n) {
+          return e;
+        }
+      }
+      return null;
+    }
+
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final row = raw;
+
+      final reaction = norm(row['reaction'] ?? 'liked');
+      if (reaction != 'liked' && reaction != 'like') continue;
+
+      final val = (row['sub_category'] ?? row['code'] ?? '').toString();
+      if (val.isEmpty) continue;
+
+      switch (norm(row['meal_time'] ?? '')) {
+        case 'breakfast':
+          final main = find(breakfastOptions, val);
+          final bev = find(beverageOptions, val);
+          final side = find(sideDishBreakfastOptions, val);
+          if (main != null) {
+            selectedBreakfastIds.add(main.id);
+          } else if (bev != null) {
+            selectedBeverageIds.add(bev.id);
+            takeBeverage = true;
+          } else if (side != null) {
+            selectedBreakfastSideIds.add(side.id);
+            takeBreakfastSide = true;
+          }
+          break;
+        case 'lunch':
+          final main = find(lunchOptions, val);
+          final side = find(sideDishLunchOptions, val);
+          if (main != null) {
+            selectedLunchIds.add(main.id);
+          } else if (side != null) {
+            selectedLunchSideIds.add(side.id);
+            takeLunchSide = true;
+          }
+          break;
+        case 'dinner':
+          final main = find(dinnerOptions, val);
+          final side = find(sideDishDinnerOptions, val);
+          if (main != null) {
+            selectedDinnerIds.add(main.id);
+          } else if (side != null) {
+            selectedDinnerSideIds.add(side.id);
+            takeDinnerSide = true;
+          }
+          break;
+        case 'snacks':
+        case 'snack':
+          final s = find(snackOptions, val);
+          if (s != null) {
+            selectedSnackIds.add(s.id);
+            snackEnabled = true;
+          }
+          break;
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xffE8F5E9),
-      appBar: AppBar(title: const Text("Meal Preferences"), centerTitle: true),
-      body: SafeArea(
-        child: Column(
-          children: [
-            ProgressStoryBar(current: currentStep, total: totalSteps),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: _buildStep(),
+    return BlocListener<PreferenceBloc, PreferenceState>(
+      listener: (context, state) {
+        if (state is PreferenceLoaded) {
+          setState(() {
+            _applyOptions(state.options);
+            _applySelected(state.selected);
+            _isLoading = false;
+          });
+        } else if (state is PreferenceSaved) {
+          _isSaving = false;
+          if (currentStep == totalSteps) {
+            _showSnackSuccessDialog(context);
+          } else {
+            setState(() => currentStep++);
+            _clearSearch();
+            _scrollToTop();
+          }
+        } else if (state is PreferenceFailure) {
+          setState(() {
+            _isLoading = false;
+            _isSaving = false;
+          });
+          _showError('Something went wrong. Please try again.');
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xffE8F5E9),
+        appBar: AppBar(
+          title: const Text("Meal Preferences"),
+          centerTitle: true,
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              ProgressStoryBar(current: currentStep, total: totalSteps),
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: _buildStep(),
+                ),
               ),
-            ),
-            FooterNav(
-              currentStep: currentStep,
-              totalSteps: totalSteps,
-              onNext: () async {
-                if (currentStep == totalSteps) {
-                  await _next();
-                  _showSnackSuccessDialog(context);
-                } else {
-                  await _next();
-                }
-              },
-              onBack: _back,
-            ),
-          ],
+              FooterNav(
+                currentStep: currentStep,
+                totalSteps: totalSteps,
+                onNext: _next,
+                onBack: _back,
+              ),
+            ],
+          ),
         ),
       ),
     );
-  }
-
-  Future<void> saveActivities() async {
-    final userId = _supabase.auth.currentUser!.email;
-
-    const dayMap = {
-      1: "Mon",
-      2: "Tue",
-      3: "Wed",
-      4: "Thu",
-      5: "Fri",
-      6: "Sat",
-      7: "Sun",
-    };
-
-    List<Map<String, dynamic>> rows = [];
-
-    _activityMinutes.forEach((activity, minutes) {
-      final days = _selectedDays[activity] ?? {};
-
-      if (minutes > 0 && days.isNotEmpty) {
-        final dayNames = days.map((d) => dayMap[d] ?? '').join(', ');
-
-        rows.add({
-          "user_id": userId,
-          "activity": activity,
-          "minutes": minutes.toInt(),
-          "days": dayNames,
-          "created_at": DateTime.now().toIso8601String(),
-        });
-      }
-    });
-
-    try {
-      await _supabase
-          .from('user_physical_activities')
-          .delete()
-          .eq('user_id', userId!);
-
-      if (rows.isNotEmpty) {
-        await _supabase.from('user_physical_activities').insert(rows);
-      }
-
-      debugPrint("✅ Activities replaced successfully");
-    } catch (e) {
-      debugPrint("❌ Activity save error: $e");
-    }
   }
 
   void _showSnackSuccessDialog(BuildContext context) {
@@ -415,7 +486,9 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
   }
 
   Widget _buildStep() {
-    switch (currentStep) {
+    if (currentStep == 1) return _dietaryTypeStep();
+
+    switch (currentStep - _dietSteps) {
       case 1:
         return _mealStep(
           title: 'Breakfast',
@@ -436,16 +509,27 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
             });
           },
         );
-
       case 3:
+        return _sideDishSection(
+          title: "Breakfast",
+          options: sideDishBreakfastOptions,
+          selectedIds: selectedBreakfastSideIds,
+          switchValue: takeBreakfastSide,
+          onSwitchChanged: (v) {
+            setState(() {
+              takeBreakfastSide = v;
+              if (!v) selectedBreakfastSideIds.clear();
+            });
+          },
+        );
+      case 4:
         return _mealStep(
           title: 'Lunch',
           subtitle: 'Your mid-day fuel.',
           options: lunchOptions,
           selectedIds: selectedLunchIds,
         );
-
-      case 4:
+      case 5:
         return _sideDishSection(
           title: "Lunch",
           options: sideDishLunchOptions,
@@ -458,15 +542,14 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
             });
           },
         );
-
-      case 5:
+      case 6:
         return _mealStep(
           title: 'Dinner',
           subtitle: 'Wrapping up the day.',
           options: dinnerOptions,
           selectedIds: selectedDinnerIds,
         );
-      case 6:
+      case 7:
         return _sideDishSection(
           title: "Dinner",
           options: sideDishDinnerOptions,
@@ -479,8 +562,7 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
             });
           },
         );
-
-      case 7:
+      case 8:
         return _mealStep(
           title: 'Snacks',
           subtitle: 'Be honest, we all do it!',
@@ -492,23 +574,206 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
     }
   }
 
-  InputDecoration _inputDecoration({
-    required String label,
-    required IconData icon,
-    required Color primary,
-    required Color primaryLight,
-  }) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: TextStyle(color: primary),
-      prefixIcon: Icon(icon, color: primary),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: primaryLight),
+  Widget _dietaryTypeStep() {
+    if (_isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: Color(0xFF008C5E)),
+      );
+    }
+
+    final isNonVeg = selectedDietaryIds == 'Non Veg';
+
+    final validValue = dietaryOptions.any((o) => o.id == selectedDietaryIds)
+        ? selectedDietaryIds
+        : null;
+
+    return StepWrapper(
+      title: 'Dietary Type',
+      subtitle: 'Tell us how you eat.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _label('Dietary Type'),
+
+          DropdownButtonFormField<String>(
+            value: validValue,
+            hint: const Text(
+              'Select dietary type',
+              style: TextStyle(color: Color(0xFF64748B)),
+            ),
+            dropdownColor: Colors.white,
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Color(0xFF008C5E),
+            ),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 16,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: Color(0xFFBAE6D1),
+                  width: 1.2,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(
+                  color: Color(0xFF008C5E),
+                  width: 1.5,
+                ),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            style: const TextStyle(
+              color: Color(0xFF0F5132),
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+            items: dietaryOptions.map((o) {
+              return DropdownMenuItem(value: o.id, child: Text(o.title));
+            }).toList(),
+            onChanged: (v) => setState(() {
+              selectedDietaryIds = v;
+
+              if (v != 'Non Veg') {
+                selectedNonVegDays.clear();
+                selectedNonVegPrefs.clear();
+              }
+            }),
+          ),
+
+          if (isNonVeg) ...[
+            const SizedBox(height: 20),
+
+            _label('Preferred Non-Veg Days'),
+
+            _chipGroup(_weekDays, selectedNonVegDays),
+
+            const SizedBox(height: 20),
+
+            _label('Non-Veg Preferences'),
+
+            _chipGroup(_nonVegItems, selectedNonVegPrefs),
+          ],
+
+          const SizedBox(height: 20),
+
+          _label('Do you prefer millet recipes?'),
+
+          Row(
+            children: [
+              Expanded(
+                child: _yesNoButton(
+                  'Yes',
+                  preferMillet,
+                  () => setState(() => preferMillet = true),
+                ),
+              ),
+
+              const SizedBox(width: 12),
+
+              Expanded(
+                child: _yesNoButton(
+                  'No',
+                  !preferMillet,
+                  () => setState(() => preferMillet = false),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+        ],
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: primary, width: 2),
+    );
+  }
+
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    ),
+  );
+
+  Widget _chipGroup(List<String> items, Set<String> selected) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: items.map((name) {
+        final isOn = selected.contains(name);
+
+        return ChoiceChip(
+          label: Text(name),
+          selected: isOn,
+          showCheckmark: false,
+          selectedColor: const Color(0xFF008C5E),
+          backgroundColor: Colors.white,
+          elevation: isOn ? 2 : 0,
+          pressElevation: 2,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isOn ? const Color(0xFF008C5E) : const Color(0xFFBAE6D1),
+              width: 1.2,
+            ),
+          ),
+          labelStyle: TextStyle(
+            color: isOn ? Colors.white : const Color(0xFF0F5132),
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+          onSelected: (_) => setState(() {
+            isOn ? selected.remove(name) : selected.add(name);
+          }),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _yesNoButton(String title, bool isSelected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 15),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF008C5E) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected
+                ? const Color(0xFF008C5E)
+                : const Color(0xFFBAE6D1),
+            width: 1.2,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF008C5E).withValues(alpha: 0.15),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : [],
+        ),
+        child: Center(
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: isSelected ? Colors.white : const Color(0xFF0F5132),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -523,14 +788,7 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    // TimeOfDay? selectedTime;
-    // if (title == 'Breakfast') selectedTime = breakfastTime;
-    // if (title == 'Lunch') selectedTime = lunchTime;
-    // if (title == 'Dinner') selectedTime = dinnerTime;
     final filtered = _filteredOptions(options);
-    for (final item in breakfastOptions.take(10)) {
-      print("${item.id} -> ${selectedBreakfastIds.contains(item.id)}");
-    }
 
     return StepWrapper(
       title: title,
@@ -604,130 +862,6 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
     );
   }
 
-  Future<void> _showFloatingTimePicker(
-    BuildContext context,
-    String title,
-  ) async {
-    final primaryDark = Theme.of(context).primaryColorDark;
-
-    final TimeOfDay? picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.now(),
-      initialEntryMode: TimePickerEntryMode.dial,
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: primaryDark,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: Colors.black,
-            ),
-            timePickerTheme: TimePickerThemeData(
-              backgroundColor: const Color(0xffEAEAEA),
-              hourMinuteColor: primaryDark.withOpacity(0.15),
-              hourMinuteTextColor: primaryDark,
-              dayPeriodColor: primaryDark.withOpacity(0.15),
-              dayPeriodTextColor: primaryDark,
-              dialHandColor: primaryDark,
-              dialBackgroundColor: Colors.white,
-              entryModeIconColor: primaryDark,
-              cancelButtonStyle: TextButton.styleFrom(
-                foregroundColor: primaryDark,
-              ),
-              confirmButtonStyle: TextButton.styleFrom(
-                foregroundColor: primaryDark,
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-
-    if (picked != null) {
-      setState(() {
-        if (title == 'Breakfast') breakfastTime = picked;
-        if (title == 'Lunch') lunchTime = picked;
-        if (title == 'Dinner') dinnerTime = picked;
-      });
-    }
-  }
-
-  Widget _customTimePicker() {
-    return Container(
-      height: 260,
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: const Color(0xffEAEAEA),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 4)),
-        ],
-      ),
-      child: Row(
-        children: [
-          _buildPicker(
-            itemCount: 12,
-            initialItem: selectedHour - 1,
-            onChanged: (index) {
-              setState(() => selectedHour = index + 1);
-            },
-            builder: (index) => '${index + 1}'.padLeft(2, '0'),
-          ),
-          _buildPicker(
-            itemCount: 60,
-            initialItem: selectedMinute,
-            onChanged: (index) {
-              setState(() => selectedMinute = index);
-            },
-            builder: (index) => index.toString().padLeft(2, '0'),
-          ),
-          _buildPicker(
-            itemCount: 2,
-            initialItem: selectedPeriod == 'AM' ? 0 : 1,
-            onChanged: (index) {
-              setState(() => selectedPeriod = index == 0 ? 'AM' : 'PM');
-            },
-            builder: (index) => index == 0 ? 'AM' : 'PM',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPicker({
-    required int itemCount,
-    required int initialItem,
-    required ValueChanged<int> onChanged,
-    required String Function(int) builder,
-  }) {
-    return Expanded(
-      child: CupertinoPicker(
-        itemExtent: 42,
-        scrollController: FixedExtentScrollController(initialItem: initialItem),
-        onSelectedItemChanged: onChanged,
-        selectionOverlay: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(6)),
-        ),
-        children: List.generate(
-          itemCount,
-          (index) => Center(
-            child: Text(
-              builder(index),
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: Colors.black,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _sideDishSection({
     required String title,
     required List<PreferenceModel> options,
@@ -735,6 +869,10 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
     required bool switchValue,
     required Function(bool) onSwitchChanged,
   }) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     final filtered = _filteredOptions(options);
 
     return StepWrapper(
@@ -806,6 +944,7 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
 
   Widget _tile(PreferenceModel item, Set<String> selectedIds) {
     final imagePath =
+        item.imageUrl ??
         '${ApiEndpoints.preferenceOnboardingImage}${item.code}.jpg';
     return FoodTile(
       item: item,
@@ -836,169 +975,111 @@ class _PreferenceScreenState extends State<PreferenceScreen> {
     );
   }
 
-  Future<void> _saveMealTime({
-    String? column,
-    required TimeOfDay time,
-    required int step,
-  }) async {
-    final now = DateTime.now();
-    final userId = _supabase.auth.currentUser!.email;
-
-    final fullDateTime = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      time.hour,
-      time.minute,
-    );
-
-    await _supabase.from('BE_Preference_onboarding_details').upsert({
-      'user_id': userId,
-      column: fullDateTime.toIso8601String(),
-      'step_count': step,
-    }, onConflict: 'user_id');
-  }
-
-  Future<void> _saveMeal({
-    required String mealTime,
-    required String dishType,
-    required Set<String> items,
-  }) async {
-    final email = _supabase.auth.currentUser?.email ?? '';
-    final userId = email.split('@').first.toUpperCase();
-
-    final allOptions = [
-      ...breakfastOptions,
-      ...lunchOptions,
-      ...dinnerOptions,
-      ...snackOptions,
-      ...beverageOptions,
-      ...sideDishLunchOptions,
-      ...sideDishDinnerOptions,
-    ];
-
+  Future<bool> _saveDetails() async {
+    final isNonVeg = selectedDietaryIds == 'Non Veg';
     try {
-      await _supabase
-          .from('BE_Preference_onboarding')
-          .delete()
-          .eq('user_id', userId)
-          .eq('meal_time', mealTime)
-          .eq('dish_type', dishType);
-
-      if (items.isNotEmpty) {
-        final rows = items.map((id) {
-          final option = allOptions.firstWhere((o) => o.id == id);
-          print("this is the thing going ${option.code}");
-          return {
-            'user_id': userId,
-            'meal_time': mealTime,
-            'dish_type': dishType,
-            'sub_category': option.code,
-          };
-        }).toList();
-
-        await _supabase.from('BE_Preference_onboarding').insert(rows);
-      }
+      await ProfileRepository().updateDietPreferences(
+        dietaryType: selectedDietaryIds,
+        nonVegDays: isNonVeg ? selectedNonVegDays.toList() : [],
+        nonVegTypes: isNonVeg ? selectedNonVegPrefs.toList() : [],
+        milletsPreferred: preferMillet,
+      );
+      return true;
     } catch (e) {
-      debugPrint("❌ Meal save error: $e");
+      debugPrint("❌ Profile save error: $e");
+      if (mounted) _showError('Could not save. Please try again.');
+      return false;
     }
   }
 
+  void _submit(String mealTime, Set<String> ids) {
+    final all = [
+      ...breakfastOptions,
+      ...beverageOptions,
+      ...sideDishBreakfastOptions,
+      ...lunchOptions,
+      ...sideDishLunchOptions,
+      ...dinnerOptions,
+      ...sideDishDinnerOptions,
+      ...snackOptions,
+    ];
+
+    final codes = ids
+        .map((id) => all.where((o) => o.id == id).firstOrNull?.code)
+        .whereType<String>()
+        .toSet();
+
+    _isSaving = true;
+    context.read<PreferenceBloc>().add(
+      SavePreferencesEvent(mealTime: mealTime, subCategories: codes),
+    );
+  }
+
   Future<void> _next() async {
-    final email = _supabase.auth.currentUser?.email ?? '';
-    final userId = email.split('@').first.toUpperCase();
-    switch (currentStep) {
+    if (_isLoading || _isSaving) return;
+
+    if (currentStep <= _dietSteps) {
+      if (selectedDietaryIds == null) {
+        _showError('Please select your dietary type.');
+        return;
+      }
+      if (selectedDietaryIds == 'Non Veg' &&
+          (selectedNonVegDays.isEmpty || selectedNonVegPrefs.isEmpty)) {
+        _showError('Please select your non-veg days and preferences.');
+        return;
+      }
+      await _saveDetails();
+      if (!mounted) return;
+      setState(() => currentStep++);
+      _clearSearch();
+      _scrollToTop();
+      return;
+    }
+
+    switch (currentStep - _dietSteps) {
       case 1:
         if (selectedBreakfastIds.length < 3) {
           _showError('Please select at least 3 breakfast items.');
           return;
         }
-
-        await _saveMeal(
-          mealTime: "Breakfast",
-          dishType: "Main",
-          items: selectedBreakfastIds,
-        );
+        _submit("Breakfast", selectedBreakfastIds);
         break;
-
       case 2:
-        await _saveMeal(
-          mealTime: "Breakfast",
-          dishType: "Beverage",
-          items: selectedBeverageIds,
-        );
+        _submit("Breakfast", selectedBeverageIds);
         break;
-
       case 3:
+        _submit("Breakfast", selectedBreakfastSideIds);
+        break;
+      case 4:
         if (selectedLunchIds.isEmpty) {
           _showError('Please select at least 1');
           return;
         }
-
-        await _saveMeal(
-          mealTime: "Lunch",
-          dishType: "Main",
-          items: selectedLunchIds,
-        );
+        _submit("Lunch", selectedLunchIds);
         break;
-
-      case 4:
-        await _saveMeal(
-          mealTime: "Lunch",
-          dishType: "Side",
-          items: selectedLunchSideIds,
-        );
-        break;
-
       case 5:
+        _submit("Lunch", selectedLunchSideIds);
+        break;
+      case 6:
         if (selectedDinnerIds.isEmpty) {
           _showError('Please select at least 1');
           return;
         }
-
-        await _saveMeal(
-          mealTime: "Dinner",
-          dishType: "Main",
-          items: selectedDinnerIds,
-        );
+        _submit("Dinner", selectedDinnerIds);
         break;
-
-      case 6:
-        await _saveMeal(
-          mealTime: "Dinner",
-          dishType: "Side",
-          items: selectedDinnerSideIds,
-        );
-        break;
-
       case 7:
-        await _supabase
-            .from('BE_Preference_onboarding_details')
-            .delete()
-            .eq('user_id', userId);
-
-        await _supabase.from('BE_Preference_onboarding_details').insert({
-          'user_id': userId,
-          'step_count': currentStep,
-        });
-
-        await _saveMeal(
-          mealTime: "Snacks",
-          dishType: "Snacks",
-          items: selectedSnackIds,
-        );
+        _submit("Dinner", selectedDinnerSideIds);
         break;
-    }
-
-    if (currentStep < totalSteps) {
-      setState(() => currentStep++);
-      _clearSearch();
-      _scrollToTop();
+      case 8:
+        await _saveDetails();
+        if (!mounted) return;
+        _submit("Snacks", selectedSnackIds);
+        break;
     }
   }
 
   void _back() {
-    if (currentStep > 1) {
+    if (currentStep > 1 && !_isSaving) {
       setState(() => currentStep--);
       _clearSearch();
       _scrollToTop();

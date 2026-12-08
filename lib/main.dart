@@ -1,3 +1,4 @@
+import 'package:adam/core/constants/supabase_config.dart';
 import 'package:adam/service/navigation_service.dart';
 import 'package:adam/service/notification_service.dart';
 import 'package:adam/service/token_manager.dart';
@@ -12,8 +13,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
-    url: 'https://mwiaqjjribxrywpmlkik.supabase.co',
-    anonKey: 'sb_publishable_1BcKckF5lgmxYZbwBrgaPg__IarRmUl',
+    url: SupabaseConfig.url,
+    anonKey: SupabaseConfig.anonKey,
   );
 
   try {
@@ -35,6 +36,8 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   final TokenManager _tokenManager = TokenManager();
 
+  late final Future<bool> _loginCheck = isLoggedIn();
+
   @override
   void initState() {
     super.initState();
@@ -49,37 +52,37 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
-    if (state == AppLifecycleState.resumed) {
-      debugPrint("📱 App resumed");
+    if (state != AppLifecycleState.resumed) return;
 
-      try {
-        final token = await _tokenManager.getValidAccessToken();
+    debugPrint("📱 App resumed");
 
-        if (token == null || token.isEmpty) {
-          debugPrint("❌ Unable to refresh token. Logging out.");
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hadSession = (prefs.getString('access_token') ?? '').isNotEmpty;
+      if (!hadSession) return;
 
-          final prefs = await SharedPreferences.getInstance();
+      final token = await _tokenManager.getValidAccessToken();
 
-          await prefs.clear();
+      if (token == null || token.isEmpty) {
+        debugPrint("❌ Session expired. Logging out.");
 
-          NavigationService.navigatorKey.currentState?.pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const LoginScreen()),
-            (route) => false,
-          );
-        } else {
-          debugPrint("✅ Token valid");
-        }
-      } catch (e) {
-        debugPrint("🚨 Error while validating token: $e");
+        await _tokenManager.clearSession();
+
+        NavigationService.navigatorKey.currentState?.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+      } else {
+        debugPrint("✅ Token valid");
       }
+    } catch (e) {
+      debugPrint("🚨 Error while validating token: $e");
     }
   }
 
   Future<bool> isLoggedIn() async {
     final prefs = await SharedPreferences.getInstance();
-
     final token = prefs.getString('access_token');
-
     return token != null && token.isNotEmpty;
   }
 
@@ -93,7 +96,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
       home: FutureBuilder<bool>(
-        future: isLoggedIn(),
+        future: _loginCheck,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return Scaffold(body: Center(child: Shimmer.card()));

@@ -1,7 +1,8 @@
 import 'package:adam/data/repositories/notifications_api.dart';
+import 'package:adam/service/token_manager.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:onesignal_flutter/onesignal_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/logout_repository.dart';
 
@@ -31,28 +32,37 @@ class LogoutBloc extends Bloc<LogoutEvent, LogoutState> {
   }
 
   Future<void> _logout(LogoutRequested event, Emitter<LogoutState> emit) async {
+    emit(LogoutLoading());
+
     try {
-      emit(LogoutLoading());
-
       final currentId = OneSignal.User.pushSubscription.id;
-
       if (currentId != null) {
         await NotificationApi.unregisterToken(currentId);
       }
-
-      final success = await repository.logout();
-
-      await Supabase.instance.client.auth.signOut();
-
-      if (success) {
-        emit(LogoutSuccess());
-      } else {
-        emit(LogoutFailure("Logout failed"));
-      }
     } catch (e) {
-      print("❌ LOGOUT EXCEPTION ===== $e");
-
-      emit(LogoutFailure(e.toString()));
+      print("⚠️ Unregister push token failed (continuing): $e");
     }
+
+    try {
+      await repository.logout();
+    } catch (e) {
+      print("⚠️ Logout API failed (continuing): $e");
+    }
+
+    try {
+      await TokenManager().clearSession();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('meal_plan_data');
+      await prefs.remove('meal_plan_date');
+
+      print("🧹 PREFS KEYS AFTER LOGOUT: ${prefs.getKeys()}");
+    } catch (e) {
+      print("❌ LOGOUT CLEAR EXCEPTION ===== $e");
+      emit(LogoutFailure(e.toString()));
+      return;
+    }
+
+    emit(LogoutSuccess());
   }
 }

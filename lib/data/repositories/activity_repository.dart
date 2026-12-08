@@ -2,21 +2,13 @@ import 'package:adam/core/constants/api_endpoints.dart';
 import 'package:adam/data/models/activity_model.dart';
 import 'package:adam/service/api_service.dart';
 import 'package:adam/service/token_manager.dart';
-import 'package:adam/ui/utils/custom_snackbar.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ActivityRepository {
   final ApiService _apiService = ApiService();
-  final supabase = Supabase.instance.client;
   final TokenManager tokenManager = TokenManager();
 
   Future<void> logActivity(ActivityLogModel model) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final token = prefs.getString('access_token');
     try {
       await _apiService.post(
         ApiEndpoints.logActivity,
@@ -32,9 +24,6 @@ class ActivityRepository {
   }
 
   Future<List<ActivityHistoryModel>> fetchTodayActivities(DateTime date) async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final token = prefs.getString('access_token');
     final formattedDate = DateFormat('yyyy-MM-dd').format(date);
     try {
       final response = await _apiService.get(
@@ -55,11 +44,41 @@ class ActivityRepository {
 
   Future<List<String>> fetchPhysicalActivities() async {
     try {
-      final response = await supabase
-          .from('physical_activities')
-          .select('pa_name');
+      final response = await _apiService.get(
+        ApiEndpoints.getActivityList,
+        headers: {
+          'Authorization': 'Bearer ${await tokenManager.getValidAccessToken()}',
+          'accept': 'application/json',
+        },
+      );
 
-      return (response as List).map((e) => e['pa_name'].toString()).toList();
+      dynamic raw = response;
+      if (response is Map) {
+        raw =
+            response['options'] ??
+            response['activities'] ??
+            response['items'] ??
+            response['data'] ??
+            response['results'] ??
+            [];
+      }
+      if (raw is! List) return [];
+
+      final names = raw
+          .map((e) {
+            if (e is String) return e;
+            if (e is Map) {
+              return (e['pa_name'] ?? e['name'] ?? e['activity'] ?? e['label'])
+                  ?.toString();
+            }
+            return null;
+          })
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+
+      return names;
     } catch (e) {
       throw Exception('Failed to fetch activities: $e');
     }

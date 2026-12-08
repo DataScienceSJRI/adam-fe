@@ -8,10 +8,8 @@ class FetchMealPlanEvent extends MealPlanEvent {
   final String date;
   final bool? forceRefresh;
 
-  FetchMealPlanEvent({required this.date, this.forceRefresh =false});
+  FetchMealPlanEvent({required this.date, this.forceRefresh = false});
 }
-
-/// STATES
 
 abstract class MealPlanState {}
 
@@ -31,15 +29,11 @@ class MealPlanFailure extends MealPlanState {
   MealPlanFailure(this.message);
 }
 
-/// BLOC
-
 class MealPlanBloc extends Bloc<MealPlanEvent, MealPlanState> {
   final MealPlanRepository repository;
 
   MealPlanBloc({required this.repository}) : super(MealPlanInitial()) {
     on<FetchMealPlanEvent>((event, emit) async {
-      print("🔥 FetchMealPlanEvent received: ${event.date}");
-
       emit(MealPlanLoading());
 
       try {

@@ -1,30 +1,66 @@
 import 'package:adam/core/constants/api_endpoints.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:adam/service/api_service.dart';
+import 'package:adam/service/token_manager.dart';
 
 class LogoutRepository {
+  final ApiService _apiService = ApiService();
+  final TokenManager _tokenManager = TokenManager();
+
   Future<bool> logout() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      print('🚪 [LogoutRepository] Starting logout...');
 
-      final token = prefs.getString('access_token');
+      final token = await _tokenManager.getValidAccessToken();
 
-      final response = await http.post(
-        Uri.parse(ApiEndpoints.logout),
+      if (token == null || token.isEmpty) {
+        print(
+          '⚠️ [LogoutRepository] Access token is missing. '
+          'Cannot call logout API.',
+        );
+        return false;
+      }
 
+      final endpoint = ApiEndpoints.logout;
+
+      print('📡 [POST] $endpoint');
+
+      final response = await _apiService.post(
+        endpoint,
         headers: {
-          'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
         },
+        <String, dynamic>{},
       );
 
-      print("📡 Logout Status: ${response.statusCode}");
-      print("📦 Logout Response: ${response.body}");
+      print('📥 [LogoutRepository] Logout response: $response');
 
-      return response.statusCode == 200 || response.statusCode == 201;
-    } catch (e) {
-      print("❌ Logout Error: $e");
+      if (response is Map) {
+        final statusCode =
+            response['status_code'] ??
+            response['statusCode'] ??
+            response['status'];
 
+        if (statusCode is int) {
+          final success =
+              statusCode == 200 || statusCode == 201 || statusCode == 204;
+
+          print(
+            success
+                ? '✅ [LogoutRepository] Logout successful'
+                : '❌ [LogoutRepository] Logout failed: $statusCode',
+          );
+
+          return success;
+        }
+      }
+
+      print('✅ [LogoutRepository] Logout request completed');
+      return true;
+    } catch (e, stackTrace) {
+      print('❌ [LogoutRepository] Logout error: $e');
+      print(stackTrace);
       return false;
     }
   }

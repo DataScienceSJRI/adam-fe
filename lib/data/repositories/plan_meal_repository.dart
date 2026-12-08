@@ -76,7 +76,6 @@ class MealPlanRepository {
       print("📦 ALTERNATIVES ===== ${response['new_mapping']}");
       print("📦 ALTERNATIVES ===== ${response['same_category']}");
 
-
       return response;
     } catch (e) {
       print("❌ ERROR ===== $e");
@@ -167,6 +166,40 @@ class MealPlanRepository {
     }
   }
 
+  Future<dynamic> resetMealReaction({
+    required String date,
+    required String mealSlot,
+    required String planId,
+    required List<String> recipeCodes,
+  }) async {
+    try {
+      print("========== SEND MEAL REACTION ==========");
+
+      final token = await tokenManager.getValidAccessToken();
+
+      print("🔑 TOKEN ===== $token");
+
+
+
+      final response = await _apiService.delete(
+        "${ApiEndpoints.reaction}?plan_id=$planId&date=$date&meal_slot=$mealSlot",
+        headers: {
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      print("✅ REACTION RESPONSE ===== $response");
+
+      return response;
+    } catch (e) {
+      print("❌ REACTION ERROR ===== $e");
+
+      throw Exception("Failed to send reaction");
+    }
+  }
+
   Future<dynamic> sendRecipeMealReaction({
     required String date,
     required String mealSlot,
@@ -194,6 +227,33 @@ class MealPlanRepository {
       final response = await _apiService.post(
         ApiEndpoints.reactionRecipe,
         body,
+        headers: {
+          'accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      print("✅ REACTION RESPONSE ===== $response");
+
+      return response;
+    } catch (e) {
+      print("❌ REACTION ERROR ===== $e");
+
+      throw Exception("Failed to send reaction");
+    }
+  }
+
+  Future<dynamic> resetRecipeMealReaction({required String recipeCodes}) async {
+    try {
+      final token = await tokenManager.getValidAccessToken();
+
+      final body = {"recipe_code": recipeCodes};
+
+      print("📤 REACTION BODY ===== $body");
+
+      final response = await _apiService.delete(
+        "${ApiEndpoints.getRecipes}/$recipeCodes/reaction",
         headers: {
           'accept': 'application/json',
           'Content-Type': 'application/json',
